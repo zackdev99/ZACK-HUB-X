@@ -2124,7 +2124,7 @@ for _, p in ipairs(Places) do
 end
 local Tp = {Sel = nil, Gradual = true, Speed = 250, Busy = false}
 
-TabTp:CreateSection("Destino")
+TabTp:CreateSection("Destino (só funciona dentro do veículo)")
 TabTp:CreateDropdown({
 	Name = "Escolher lugar",
 	Options = names,
@@ -2136,7 +2136,7 @@ TabTp:CreateDropdown({
 	end
 })
 TabTp:CreateToggle({
-	Name = "Teleporte gradual (mais seguro)",
+	Name = "Deslocamento gradual (mais seguro)",
 	CurrentValue = true,
 	Flag = "TpGradual",
 	Callback = function(v) Tp.Gradual = v end
@@ -2147,42 +2147,60 @@ TabTp:CreateSlider({
 	Suffix = " studs/s", CurrentValue = 250, Flag = "TpSpeed",
 	Callback = function(v) Tp.Speed = v end
 })
+local function tpCarModel(seat)
+	local m = seat.Parent
+	while m and m ~= Workspace do
+		if m:IsA("Model") and m:FindFirstChild("Management") then return m end
+		m = m.Parent
+	end
+	return seat:FindFirstAncestorWhichIsA("Model")
+end
 TabTp:CreateButton({
-	Name = "Teleportar",
+	Name = "CAR TP: levar o carro até o lugar",
 	Callback = function()
 		local target = Tp.Sel and byName[Tp.Sel]
-		local hrp = getHRP()
-		if not target or not hrp then
-			Rayfield:Notify({Title = "TELEPORTES", Content = "Escolha um lugar primeiro.", Duration = 3})
+		local hum = getHum()
+		local seat = hum and hum.SeatPart
+		if not target then
+			Rayfield:Notify({Title = "CAR TP", Content = "Escolha um lugar primeiro.", Duration = 3})
+			return
+		end
+		if not seat then
+			Rayfield:Notify({Title = "CAR TP", Content = "Entre no carro primeiro.", Duration = 3})
 			return
 		end
 		if Tp.Busy then return end
-		local goal = target + Vector3.new(0, 4, 0)
+		local root = seat.AssemblyRootPart or seat
+		local goal = target + Vector3.new(0, 5, 0)
 		if not Tp.Gradual then
-			hrp.CFrame = CFrame.new(goal)
-			hrp.AssemblyLinearVelocity = Vector3.zero
+			local m = tpCarModel(seat)
+			if m then
+				m:PivotTo(CFrame.new(goal) * (m:GetPivot() - m:GetPivot().Position))
+			else
+				root.CFrame = CFrame.new(goal) * (root.CFrame - root.CFrame.Position)
+			end
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
 			return
 		end
+		-- gradual: move por velocidade (as rodas acompanham a física)
 		Tp.Busy = true
 		task.spawn(function()
-			local last = tick()
 			while Tp.Busy do
 				task.wait()
-				local r = getHRP()
-				if not r then break end
-				local now = tick()
-				local dt = now - last
-				last = now
-				local d = goal - r.Position
-				local step = Tp.Speed * dt
-				if d.Magnitude <= step then
-					r.CFrame = CFrame.new(goal)
-					r.AssemblyLinearVelocity = Vector3.zero
+				local h = getHum()
+				if not (h and h.SeatPart == seat and root.Parent) then break end
+				local d = goal - root.Position
+				local dt = 1 / 30
+				if d.Magnitude <= Tp.Speed * dt then
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
 					break
 				end
-				r.CFrame = r.CFrame + d.Unit * step
-				r.AssemblyLinearVelocity = Vector3.zero
+				root.AssemblyLinearVelocity = d.Unit * Tp.Speed
+				root.AssemblyAngularVelocity = Vector3.zero
 			end
+			if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
 			Tp.Busy = false
 		end)
 	end
