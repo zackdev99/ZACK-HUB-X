@@ -934,6 +934,13 @@ TabPlayer:CreateSlider({
 	Flag = "JumpVel",
 	Callback = function(v) State.JumpVel = v end
 })
+local NcGroup = "ZK_NC"
+do
+	local PS = game:GetService("PhysicsService")
+	local okReg = pcall(function() PS:RegisterCollisionGroup(NcGroup) end)
+	local okSet = pcall(function() PS:CollisionGroupSetCollidable(NcGroup, "Default", false) end)
+	if not (okReg and okSet) then NcGroup = "Default" end
+end
 TabPlayer:CreateToggle({
 	Name = "Noclip",
 	CurrentValue = false,
@@ -941,9 +948,12 @@ TabPlayer:CreateToggle({
 	Callback = function(v)
 		State.Noclip = v
 		if not v and getChar() then
-			for _, n in ipairs({"Head", "Torso", "UpperTorso", "LowerTorso"}) do
-				local p = getChar():FindFirstChild(n)
-				if p then p.CanCollide = true end
+			for _, p in ipairs(getChar():GetDescendants()) do
+				if p:IsA("BasePart") then
+					if NcGroup == "Default" then
+						if p.Name == "Head" or p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" then p.CanCollide = true end
+					elseif p.CollisionGroup == NcGroup then p.CollisionGroup = "Default" end
+				end
 			end
 		end
 	end
@@ -1099,9 +1109,13 @@ UIS.JumpRequest:Connect(function()
 	end
 end)
 RunService.Stepped:Connect(function()
-	if State.Noclip and getChar() then
-		for _, part in ipairs(getChar():GetDescendants()) do
-			if part:IsA("BasePart") then part.CanCollide = false end
+	local c = getChar()
+	if State.Noclip and c then
+		for _, part in ipairs(c:GetDescendants()) do
+			if part:IsA("BasePart") then
+				if NcGroup == "Default" then part.CanCollide = false
+				elseif part.CollisionGroup ~= NcGroup then part.CollisionGroup = NcGroup end
+			end
 		end
 	end
 end)
@@ -2179,31 +2193,39 @@ local function tpCarModel(seat)
 	end
 	return seat:FindFirstAncestorWhichIsA("Model")
 end
--- Depois de chegar (no alto), espera o chão carregar e pousa POR CIMA dele.
+-- Chega no alto e DESCE DEVAGAR (velocidade) ate a altura do destino; so desce se ha chao carregado embaixo.
 local function settleCar(seat, root, model, target)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	rp.FilterDescendantsInstances = {model or root.Parent, getChar()}
-	local t0 = tick()
-	while tick() - t0 < 10 do
+	local t0, still, last = tick(), 0, root.Position
+	while tick() - t0 < 90 do
+		task.wait()
 		local h = getHum()
-		if not (h and h.SeatPart == seat and root.Parent) then return false end
-		local res = Workspace:Raycast(Vector3.new(target.X, target.Y + 25, target.Z), Vector3.new(0, -400, 0), rp)
-		if res then
-			local pos = res.Position + Vector3.new(0, 6, 0)
-			if model then
-				local pv = model:GetPivot()
-				model:PivotTo(CFrame.new(pos) * (pv - pv.Position))
-			else
-				root.CFrame = CFrame.new(pos) * (root.CFrame - root.CFrame.Position)
-			end
+		if not (h and h.SeatPart == seat and root.Parent and Tp.Busy) then return false end
+		local pos = root.Position
+		local dy = pos.Y - (target.Y + 4)
+		if dy <= 1 then
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.AssemblyAngularVelocity = Vector3.zero
 			return true
 		end
-		root.AssemblyLinearVelocity = Vector3.zero
+		local ground = Workspace:Raycast(pos, Vector3.new(0, -800, 0), rp)
+		local flat = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+		if flat.Magnitude > 60 then
+			root.AssemblyLinearVelocity = flat.Unit * math.min(Tp.Speed, 120)
+		elseif ground then
+			local hv = flat * 1.5
+			if hv.Magnitude > 20 then hv = hv.Unit * 20 end
+			root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.4, 5, 28), 0)
+			if (pos - last).Magnitude < 0.04 then still = still + 1 else still = 0 end
+			if still > 90 then return true end
+		else
+			root.AssemblyLinearVelocity = Vector3.zero
+			if tick() - t0 > 20 then return false end
+		end
 		root.AssemblyAngularVelocity = Vector3.zero
-		task.wait()
+		last = pos
 	end
 	return false
 end
@@ -2224,7 +2246,7 @@ TabTp:CreateButton({
 		if Tp.Busy then return end
 		local root = seat.AssemblyRootPart or seat
 		local model = tpCarModel(seat)
-		local goal = target + Vector3.new(0, 60, 0)
+		local goal = target + Vector3.new(0, 220, 0)
 		Tp.Busy = true
 		task.spawn(function()
 			if not Tp.Gradual then
@@ -2248,7 +2270,7 @@ TabTp:CreateButton({
 			if Tp.Busy then
 				local ok = settleCar(seat, root, model, target)
 				if not ok then
-					Rayfield:Notify({Title = "CAR TP", Content = "Chão não carregou. Carro parado no ar.", Duration = 4})
+					Rayfield:Notify({Title = "CAR TP", Content = "Chão não carregou. Carro parado no ar (use Cancelar).", Duration = 4})
 				end
 			end
 			Tp.Busy = false
