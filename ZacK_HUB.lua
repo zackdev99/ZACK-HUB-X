@@ -1715,7 +1715,7 @@ local function carNote(t)
 end
 TabCar:CreateSection("Voo e velocidade (entre no carro)")
 TabCar:CreateToggle({
-	Name = "Car Fly (analógico/WASD + botões UP / DOWN)",
+	Name = "Car Fly (joystick na tela + botões UP / DOWN)",
 	CurrentValue = false,
 	Flag = "CarFly",
 	Callback = function(v)
@@ -1756,7 +1756,64 @@ TabCar:CreateSlider({
 	Flag = "CarMaxSpeed",
 	Callback = function(v) Car.MaxSpeed = v end
 })
+-- Joystick na tela (o carro do jogo não usa o analógico do Roblox)
+local Joy = {x = 0, y = 0}
+local JOY_R = 60
+local JoyBase = mk("Frame", {
+	Size = UDim2.fromOffset(JOY_R * 2, JOY_R * 2),
+	Position = UDim2.new(0.04, 0, 0.45, 0),
+	BackgroundColor3 = Color3.fromRGB(20, 20, 20),
+	BackgroundTransparency = 0.45,
+	Visible = false,
+	Active = true,
+}, ToolGui)
+mk("UICorner", {CornerRadius = UDim.new(1, 0)}, JoyBase)
+mk("UIStroke", {Color = Color3.fromRGB(255, 60, 60), Thickness = 2}, JoyBase)
+local JoyThumb = mk("Frame", {
+	Size = UDim2.fromOffset(46, 46),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(255, 60, 60),
+	BackgroundTransparency = 0.2,
+}, JoyBase)
+mk("UICorner", {CornerRadius = UDim.new(1, 0)}, JoyThumb)
+
+local joyInput
+local function joyUpdate(pos)
+	local c = JoyBase.AbsolutePosition + JoyBase.AbsoluteSize / 2
+	local d = Vector2.new(pos.X, pos.Y) - c
+	if d.Magnitude > JOY_R then d = d.Unit * JOY_R end
+	Joy.x, Joy.y = d.X / JOY_R, d.Y / JOY_R
+	JoyThumb.Position = UDim2.new(0.5, d.X, 0.5, d.Y)
+end
+local function joyReset()
+	joyInput = nil
+	Joy.x, Joy.y = 0, 0
+	JoyThumb.Position = UDim2.fromScale(0.5, 0.5)
+end
+JoyBase.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		joyInput = i
+		joyUpdate(i.Position)
+	end
+end)
+UIS.InputChanged:Connect(function(i)
+	if joyInput and (i == joyInput or i.UserInputType == Enum.UserInputType.MouseMovement) then
+		joyUpdate(i.Position)
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if joyInput and i == joyInput then joyReset() end
+end)
+
+-- Voo por velocidade (não teleporta o carro: as rodas, presas por
+-- constraints, acompanham a física em vez de soltar).
 RunService.Heartbeat:Connect(function(dt)
+	local show = Car.Fly and getSeat() ~= nil
+	if JoyBase.Visible ~= show then
+		JoyBase.Visible = show
+		if not show then joyReset() end
+	end
 	if not (Car.Fly or Car.Speed) then return end
 	local seat = getSeat()
 	if not seat then return end
@@ -1767,19 +1824,19 @@ RunService.Heartbeat:Connect(function(dt)
 	if seat:IsA("VehicleSeat") then
 		throttle, steer = seat.ThrottleFloat, seat.SteerFloat
 	end
+
 	if Car.Fly then
-		local dir = md
+		local cam = Camera.CFrame
+		local dir = cam.LookVector * (-Joy.y) + cam.RightVector * Joy.x
+		if dir.Magnitude < 0.05 then dir = md end
 		if dir.Magnitude < 0.05 then
-			local cam = Camera.CFrame
 			dir = cam.LookVector * throttle + cam.RightVector * steer
 		end
 		if FlyUpHeld then dir = dir + Vector3.yAxis end
 		if FlyDownHeld then dir = dir - Vector3.yAxis end
-		root.AssemblyLinearVelocity = Vector3.zero
+		if dir.Magnitude > 1 then dir = dir.Unit end
+		root.AssemblyLinearVelocity = dir * Car.FlySpeed
 		root.AssemblyAngularVelocity = Vector3.zero
-		if dir.Magnitude > 0.05 then
-			root.CFrame = root.CFrame + dir.Unit * Car.FlySpeed * dt
-		end
 	elseif Car.Speed and (md.Magnitude > 0.05 or throttle ~= 0) then
 		local v = root.AssemblyLinearVelocity
 		local flat = Vector3.new(v.X, 0, v.Z)
