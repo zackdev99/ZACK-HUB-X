@@ -1994,6 +1994,110 @@ TabCar:CreateButton({
 	end
 })
 end
+do
+local TabRev = Window:CreateTab("REVISTAR", 4483362458)
+local Rev = {On = false, Dist = 8, Cool = 5, Cmd = "/revistar", Done = {}, Last = 0}
+local TCS = game:GetService("TextChatService")
+local RS = game:GetService("ReplicatedStorage")
+
+local function sendChat(msg)
+	local ok = pcall(function()
+		local ch = TCS.TextChannels:FindFirstChild("RBXGeneral")
+		if not ch then error("sem canal") end
+		ch:SendAsync(msg)
+	end)
+	if ok then return true end
+	local ev = RS:FindFirstChild("DefaultChatSystemChatEvents")
+	local say = ev and ev:FindFirstChild("SayMessageRequest")
+	if say then say:FireServer(msg, "All") return true end
+	return false
+end
+
+-- retorna (jogador morto mais perto, distância)
+local function nearestDead()
+	local hrp = getHRP()
+	if not hrp then return nil end
+	local best, bd
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character then
+			local h = p.Character:FindFirstChildOfClass("Humanoid")
+			local r = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso")
+			if h and r and h.Health <= 0 then
+				local d = (r.Position - hrp.Position).Magnitude
+				if d <= Rev.Dist and (not bd or d < bd) then best, bd = p, d end
+			end
+		end
+	end
+	return best, bd
+end
+
+local RevLabel = TabRev:CreateLabel("Status: desligado")
+
+local function doRevistar(p)
+	if sendChat(Rev.Cmd .. " " .. p.Name) then
+		Rev.Done[p.Name] = p.Character
+		Rev.Last = tick()
+		RevLabel:Set("Revistou: " .. p.Name)
+	else
+		RevLabel:Set("Não achei o chat para enviar.")
+	end
+end
+
+TabRev:CreateSection("Automático")
+TabRev:CreateToggle({
+	Name = "Auto Revistar (jogador morto perto dos pés)",
+	CurrentValue = false,
+	Flag = "AutoRevistar",
+	Callback = function(v)
+		Rev.On = v
+		if not v then RevLabel:Set("Status: desligado") end
+	end
+})
+TabRev:CreateSlider({
+	Name = "Distância máxima", Range = {3, 20}, Increment = 1,
+	Suffix = " studs", CurrentValue = 8, Flag = "RevDist",
+	Callback = function(v) Rev.Dist = v end
+})
+TabRev:CreateSlider({
+	Name = "Intervalo entre revistas", Range = {2, 20}, Increment = 1,
+	Suffix = " s", CurrentValue = 5, Flag = "RevCool",
+	Callback = function(v) Rev.Cool = v end
+})
+TabRev:CreateInput({
+	Name = "Comando enviado no chat",
+	PlaceholderText = "/revistar",
+	RemoveTextAfterFocusLost = false,
+	Callback = function(t)
+		t = tostring(t or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if t ~= "" then Rev.Cmd = t end
+	end
+})
+TabRev:CreateSection("Manual")
+TabRev:CreateButton({
+	Name = "Revistar o morto mais perto agora",
+	Callback = function()
+		local p, d = nearestDead()
+		if p then doRevistar(p) else RevLabel:Set("Nenhum morto perto (" .. Rev.Dist .. " studs).") end
+	end
+})
+
+local acc = 0
+RunService.Heartbeat:Connect(function(dt)
+	if not Rev.On then return end
+	acc = acc + dt
+	if acc < 0.5 then return end
+	acc = 0
+	if tick() - Rev.Last < Rev.Cool then return end
+	local p, d = nearestDead()
+	if not p then
+		RevLabel:Set("Procurando morto perto...")
+		return
+	end
+	-- não repete no mesmo corpo
+	if Rev.Done[p.Name] == p.Character then return end
+	doRevistar(p)
+end)
+end
 Rayfield:Notify({
 	Title = "ZacK HUB",
 	Content = "Carregado. Tudo desativado.",
