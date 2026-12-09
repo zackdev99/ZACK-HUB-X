@@ -1733,7 +1733,7 @@ TabCar:CreateSlider({
 	Callback = function(v) Car.FlySpeed = v end
 })
 TabCar:CreateToggle({
-	Name = "Car Speed (aceleração extra ao andar)",
+	Name = "Car Speed (botão BOOST na tela: segure para acelerar)",
 	CurrentValue = false,
 	Flag = "CarSpeed",
 	Callback = function(v) Car.Speed = v end
@@ -1808,7 +1808,11 @@ end)
 
 -- Voo por velocidade (não teleporta o carro: as rodas, presas por
 -- constraints, acompanham a física em vez de soltar).
+local BoostHeld = false
+local BoostBtn = flyButton("BOOST", 0.42, function(v) BoostHeld = v end)
 RunService.Heartbeat:Connect(function(dt)
+	BoostBtn.Visible = Car.Speed and getSeat() ~= nil
+	if not BoostBtn.Visible then BoostHeld = false end
 	local show = Car.Fly and getSeat() ~= nil
 	if JoyBase.Visible ~= show then
 		JoyBase.Visible = show
@@ -1837,11 +1841,12 @@ RunService.Heartbeat:Connect(function(dt)
 		if dir.Magnitude > 1 then dir = dir.Unit end
 		root.AssemblyLinearVelocity = dir * Car.FlySpeed
 		root.AssemblyAngularVelocity = Vector3.zero
-	elseif Car.Speed and (md.Magnitude > 0.05 or throttle ~= 0) then
+	elseif Car.Speed and BoostHeld then
 		local v = root.AssemblyLinearVelocity
 		local flat = Vector3.new(v.X, 0, v.Z)
-		if flat.Magnitude > 3 and flat.Magnitude < Car.MaxSpeed then
-			root.AssemblyLinearVelocity = v + flat.Unit * Car.Accel * dt
+		local dir = flat.Magnitude > 3 and flat.Unit or Vector3.new(seat.CFrame.LookVector.X, 0, seat.CFrame.LookVector.Z)
+		if dir.Magnitude > 0.01 and flat.Magnitude < Car.MaxSpeed then
+			root.AssemblyLinearVelocity = v + dir.Unit * Car.Accel * dt
 		end
 	end
 end)
