@@ -721,10 +721,11 @@ local function updateESP(plr)
 	end
 	local d = data.gui
 	local char = plr.Character
-	local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+	local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+		or char:FindFirstChild("Torso") or char:FindFirstChild("Head"))
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local myHRP = getHRP()
-	local valid = State.ESP and hrp and hum and hum.Health > 0 and myHRP
+	local valid = State.ESP and hrp and myHRP and (not hum or hum.Health > 0)
 	if valid and State.ESPTeam and plr.Team ~= nil and plr.Team == LocalPlayer.Team then
 		valid = false
 	end
@@ -735,9 +736,11 @@ local function updateESP(plr)
 		if not ESPT.Roles[tn] then valid = false end
 	end
 	local roleColor = State.ESPColor
+	local isPM = plr.Team and plr.Team.Name:lower() == "pm"
 	if ESPT.UseTeamColor and plr.Team then
 		roleColor = plr.Team.TeamColor.Color
 	end
+	if isPM then roleColor = Color3.fromRGB(30, 120, 255) end
 	if valid and State.ESPHighlight then
 		if not data.hl or data.hl.Parent ~= char then
 			if data.hl then data.hl:Destroy() end
@@ -792,13 +795,13 @@ local function updateESP(plr)
 	if State.ESPName then
 		d.Name.TextSize = size
 		d.Name.TextColor3 = color
-		d.Name.Text = (ESPT.ShowRole and plr.Team) and (plr.DisplayName .. " [" .. plr.Team.Name .. "]") or plr.DisplayName
+		d.Name.Text = ((ESPT.ShowRole or isPM) and plr.Team) and (plr.DisplayName .. " [" .. plr.Team.Name .. "]") or plr.DisplayName
 		d.Name.Size = UDim2.fromOffset(200, size + 3)
 		d.Name.Position = UDim2.fromOffset(cx, top.Y - 2)
 	end
 	local parts = {}
 	if State.ESPDist then table.insert(parts, math.floor(dist) .. " studs") end
-	if State.ESPHealth then table.insert(parts, math.floor(hum.Health) .. " HP") end
+	if State.ESPHealth and hum then table.insert(parts, math.floor(hum.Health) .. " HP") end
 	d.Info.Visible = #parts > 0
 	if #parts > 0 then
 		d.Info.TextSize = size
@@ -806,8 +809,8 @@ local function updateESP(plr)
 		d.Info.Size = UDim2.fromOffset(200, size + 3)
 		d.Info.Position = UDim2.fromOffset(cx, bottom.Y + 2)
 	end
-	d.HPBack.Visible = State.ESPHealth
-	if State.ESPHealth then
+	d.HPBack.Visible = State.ESPHealth and hum ~= nil
+	if State.ESPHealth and hum then
 		local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
 		d.HPBack.Position = UDim2.fromOffset(cx - w / 2 - 6, top.Y - 1)
 		d.HPBack.Size = UDim2.fromOffset(4, h + 2)
@@ -840,7 +843,7 @@ RunService:BindToRenderStep("ZacKESP", Enum.RenderPriority.Last.Value, function(
 	local list = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
-			local r = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+			local r = plr.Character and (plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character.PrimaryPart)
 			local dd = (r and myHRP) and (r.Position - myHRP.Position).Magnitude or math.huge
 			table.insert(list, {plr = plr, d = dd})
 		end
@@ -894,7 +897,7 @@ local function flyButton(text, yScale, setter)
 end
 local FlyUpBtn = flyButton("UP", 0.55, function(v) FlyUpHeld = v end)
 local FlyDownBtn = flyButton("DOWN", 0.68, function(v) FlyDownHeld = v end)
-TabPlayer:CreateSection("Velocidade (CFrame)")
+TabPlayer:CreateSection("Velocidade (física, suave)")
 TabPlayer:CreateToggle({
 	Name = "Speed (CFrame)",
 	CurrentValue = false,
@@ -910,6 +913,11 @@ TabPlayer:CreateSlider({
 	Flag = "SpeedValue",
 	Callback = function(v) State.SpeedValue = v end
 })
+local function jumpY()
+	return State.JumpVel * (1 + (math.random() - 0.5) * 0.1)
+end
+local lastJump = 0
+local SpeedRamp = 0
 TabPlayer:CreateSection("Pulo / Colisão")
 TabPlayer:CreateToggle({
 	Name = "Pulo Infinito",
@@ -1066,7 +1074,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if Ext.Bhop and not State.Fly and hum and hum.MoveDirection.Magnitude > 0
 		and hum.FloorMaterial ~= Enum.Material.Air then
 		local v = hrp.AssemblyLinearVelocity
-		hrp.AssemblyLinearVelocity = Vector3.new(v.X, State.JumpVel, v.Z)
+		hrp.AssemblyLinearVelocity = Vector3.new(v.X, jumpY(), v.Z)
 	end
 	if Ext.Spin then
 		hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(Ext.SpinSpeed) * dt, 0)
@@ -1078,10 +1086,15 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 UIS.JumpRequest:Connect(function()
 	if State.InfJump and not State.Fly then
+		local hum = getHum()
+		if hum and hum.FloorMaterial == Enum.Material.Air then
+			if tick() - lastJump < 0.4 + math.random() * 0.25 then return end
+			lastJump = tick()
+		end
 		local hrp = getHRP()
 		if hrp then
 			local v = hrp.AssemblyLinearVelocity
-			hrp.AssemblyLinearVelocity = Vector3.new(v.X, State.JumpVel, v.Z)
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, jumpY(), v.Z)
 		end
 	end
 end)
@@ -1106,8 +1119,19 @@ RunService.Heartbeat:Connect(function(dt)
 		if dir.Magnitude > 0 then
 			hrp.CFrame = hrp.CFrame + dir.Unit * State.FlySpeed * dt
 		end
-	elseif State.Speed and hum and hum.MoveDirection.Magnitude > 0 then
-		hrp.CFrame = hrp.CFrame + hum.MoveDirection * State.SpeedValue * dt
+	elseif State.Speed and hum and hum.MoveDirection.Magnitude > 0
+		and hum.FloorMaterial ~= Enum.Material.Air then
+		-- Velocidade física (sem micro-teleporte): sobe devagar, oscila um pouco,
+		-- só no chão e respeita paredes.
+		SpeedRamp = math.min(SpeedRamp + dt * 2.5, 1)
+		local noise = 1 + math.noise(tick() * 1.7, 0, 0) * 0.12
+		local goal = hum.MoveDirection * (hum.WalkSpeed + State.SpeedValue * SpeedRamp * noise)
+		local v = hrp.AssemblyLinearVelocity
+		local cur = Vector3.new(v.X, 0, v.Z)
+		local nv = cur:Lerp(goal, math.clamp(dt * 10, 0, 1))
+		hrp.AssemblyLinearVelocity = Vector3.new(nv.X, v.Y, nv.Z)
+	else
+		SpeedRamp = 0
 	end
 end)
 local TabPlayers = Window:CreateTab("PLAYERS", 4483362458)
@@ -1294,7 +1318,7 @@ local TabBypass = Window:CreateTab("BYPASS", 4483362458)
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local Bp = {Instant = false, Range = false, RangeVal = 30, NoLOS = false}
 local BpOrig = setmetatable({}, {__mode = "k"})
-Bp.Words = {"coletar"}
+Bp.Words = {"coletar", "hackear", "abrir cofre", "plantar", "vasculhar"}
 local function holdMatch(p)
 	if #Bp.Words == 0 then return true end
 	local text = ((p.ActionText or "") .. " " .. (p.ObjectText or "")):lower()
@@ -1381,8 +1405,8 @@ TabBypass:CreateToggle({
 })
 TabBypass:CreateInput({
 	Name = "Palavras do prompt p/ segurar auto (separe por vírgula)",
-	CurrentValue = "coletar",
-	PlaceholderText = "coletar, pegar",
+	CurrentValue = "coletar, hackear, abrir cofre, plantar, vasculhar",
+	PlaceholderText = "coletar, hackear",
 	RemoveTextAfterFocusLost = false,
 	Flag = "BpHoldWords",
 	Callback = function(text)
@@ -2155,6 +2179,34 @@ local function tpCarModel(seat)
 	end
 	return seat:FindFirstAncestorWhichIsA("Model")
 end
+-- Depois de chegar (no alto), espera o chão carregar e pousa POR CIMA dele.
+local function settleCar(seat, root, model, target)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = {model or root.Parent, getChar()}
+	local t0 = tick()
+	while tick() - t0 < 10 do
+		local h = getHum()
+		if not (h and h.SeatPart == seat and root.Parent) then return false end
+		local res = Workspace:Raycast(Vector3.new(target.X, target.Y + 25, target.Z), Vector3.new(0, -400, 0), rp)
+		if res then
+			local pos = res.Position + Vector3.new(0, 6, 0)
+			if model then
+				local pv = model:GetPivot()
+				model:PivotTo(CFrame.new(pos) * (pv - pv.Position))
+			else
+				root.CFrame = CFrame.new(pos) * (root.CFrame - root.CFrame.Position)
+			end
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			return true
+		end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		task.wait()
+	end
+	return false
+end
 TabTp:CreateButton({
 	Name = "CAR TP: levar o carro até o lugar",
 	Callback = function()
@@ -2171,36 +2223,34 @@ TabTp:CreateButton({
 		end
 		if Tp.Busy then return end
 		local root = seat.AssemblyRootPart or seat
-		local goal = target + Vector3.new(0, 5, 0)
-		if not Tp.Gradual then
-			local m = tpCarModel(seat)
-			if m then
-				m:PivotTo(CFrame.new(goal) * (m:GetPivot() - m:GetPivot().Position))
-			else
-				root.CFrame = CFrame.new(goal) * (root.CFrame - root.CFrame.Position)
-			end
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-			return
-		end
-		-- gradual: move por velocidade (as rodas acompanham a física)
+		local model = tpCarModel(seat)
+		local goal = target + Vector3.new(0, 60, 0)
 		Tp.Busy = true
 		task.spawn(function()
-			while Tp.Busy do
-				task.wait()
-				local h = getHum()
-				if not (h and h.SeatPart == seat and root.Parent) then break end
-				local d = goal - root.Position
-				local dt = 1 / 30
-				if d.Magnitude <= Tp.Speed * dt then
-					root.AssemblyLinearVelocity = Vector3.zero
-					root.AssemblyAngularVelocity = Vector3.zero
-					break
+			if not Tp.Gradual then
+				if model then
+					local pv = model:GetPivot()
+					model:PivotTo(CFrame.new(goal) * (pv - pv.Position))
+				else
+					root.CFrame = CFrame.new(goal) * (root.CFrame - root.CFrame.Position)
 				end
-				root.AssemblyLinearVelocity = d.Unit * Tp.Speed
-				root.AssemblyAngularVelocity = Vector3.zero
+			else
+				while Tp.Busy do
+					task.wait()
+					local h = getHum()
+					if not (h and h.SeatPart == seat and root.Parent) then Tp.Busy = false return end
+					local d = goal - root.Position
+					if d.Magnitude <= Tp.Speed / 30 then break end
+					root.AssemblyLinearVelocity = d.Unit * Tp.Speed
+					root.AssemblyAngularVelocity = Vector3.zero
+				end
 			end
-			if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+			if Tp.Busy then
+				local ok = settleCar(seat, root, model, target)
+				if not ok then
+					Rayfield:Notify({Title = "CAR TP", Content = "Chão não carregou. Carro parado no ar.", Duration = 4})
+				end
+			end
 			Tp.Busy = false
 		end)
 	end
