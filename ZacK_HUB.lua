@@ -2282,6 +2282,294 @@ TabTp:CreateButton({
 	Callback = function() Tp.Busy = false end
 })
 end
+local TabAf = Window:CreateTab("AUTO FARM", 4483362458)
+do
+	local PGui = LocalPlayer:WaitForChild("PlayerGui")
+	local Af = {On = false, Running = false, Speed = 90, Alt = 150, AutoJob = true, Tele = false, Max = 0, Count = 0}
+	local function empRoot()
+		local w = Workspace:FindFirstChild("world")
+		local s = w and w:FindFirstChild("Sistemas")
+		return s and s:FindFirstChild("Empregos")
+	end
+	local function delRoot()
+		local e = empRoot()
+		local o = e and e:FindFirstChild("Opcoes")
+		return o and o:FindFirstChild("Delivery")
+	end
+	local function partPos(i)
+		local p = i
+		while p and not p:IsA("BasePart") do p = p.Parent end
+		return p and p.Position
+	end
+	local function listPrompts(root, word, near)
+		local out = {}
+		if not root then return out end
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Enabled and string.find(string.lower(d.ActionText), word, 1, true) then
+				local pos = partPos(d.Parent)
+				if pos then out[#out + 1] = {p = d, pos = pos} end
+			end
+		end
+		if not near then
+			local h = getHRP()
+			near = h and h.Position or Vector3.zero
+		end
+		table.sort(out, function(a, b) return (a.pos - near).Magnitude < (b.pos - near).Magnitude end)
+		return out
+	end
+	-- marcador "Destino" (billboard do jogo), se existir
+	local function destHint()
+		for _, b in ipairs(PGui:GetDescendants()) do
+			if b:IsA("TextLabel") and string.find(string.lower(b.Text), "destino", 1, true) then
+				local bb = b:FindFirstAncestorWhichIsA("BillboardGui")
+				if bb and bb.Adornee then return partPos(bb.Adornee) end
+			end
+		end
+		return nil
+	end
+	local function flyTo(pos)
+		local hrp = getHRP()
+		if not hrp then return false end
+		local hum = getHum()
+		local seat = hum and hum.SeatPart
+		local root = seat and (seat.AssemblyRootPart or seat) or hrp
+		local cruise = math.max(root.Position.Y, pos.Y) + Af.Alt
+		local stage, t0, still, last = 1, tick(), 0, root.Position
+		while Af.On and tick() - t0 < 240 do
+			task.wait()
+			if not root.Parent then return false end
+			local cur = root.Position
+			local flat = Vector3.new(pos.X - cur.X, 0, pos.Z - cur.Z)
+			if stage == 1 and cur.Y >= cruise - 3 then stage = 2 end
+			if stage == 2 and flat.Magnitude <= 4 then stage = 3 end
+			if stage == 1 then
+				root.AssemblyLinearVelocity = Vector3.new(0, math.min(Af.Speed, 60), 0)
+			elseif stage == 2 then
+				local sp = math.min(Af.Speed, math.max(flat.Magnitude * 2, 12))
+				root.AssemblyLinearVelocity = flat.Unit * sp + Vector3.new(0, (cruise - cur.Y) * 2, 0)
+			else
+				local dy = cur.Y - (pos.Y + 1.5)
+				if dy < 1 then
+					root.AssemblyLinearVelocity = Vector3.zero
+					return true
+				end
+				local hv = flat * 2
+				if hv.Magnitude > 12 then hv = hv.Unit * 12 end
+				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 4, 35), 0)
+				if (cur - last).Magnitude < 0.03 then still = still + 1 else still = 0 end
+				if still > 60 then
+					root.AssemblyLinearVelocity = Vector3.zero
+					return true
+				end
+			end
+			root.AssemblyAngularVelocity = Vector3.zero
+			last = cur
+		end
+		return false
+	end
+	local function holdPrompt(p)
+		if not (p and p.Parent) then return false end
+		local hum = getHum()
+		local seat = hum and hum.SeatPart
+		local root = seat and (seat.AssemblyRootPart or seat) or getHRP()
+		p:InputHoldBegin()
+		local t0, need = tick(), p.HoldDuration + 0.25
+		while tick() - t0 < need and Af.On do
+			task.wait()
+			if root and root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+		end
+		p:InputHoldEnd()
+		task.wait(0.5)
+		return true
+	end
+	local function shown(g)
+		local p = g
+		while p and p ~= PGui do
+			if p:IsA("GuiObject") and not p.Visible then return false end
+			if p:IsA("ScreenGui") and not p.Enabled then return false end
+			p = p.Parent
+		end
+		return true
+	end
+	local function press(b)
+		local ok = false
+		if getconnections then
+			for _, sig in ipairs({b.Activated, b.MouseButton1Click}) do
+				for _, c in ipairs(getconnections(sig)) do
+					c:Fire()
+					ok = true
+				end
+			end
+		elseif firesignal then
+			firesignal(b.Activated)
+			ok = true
+		end
+		return ok
+	end
+	local function findText(txt)
+		for _, b in ipairs(PGui:GetDescendants()) do
+			if b:IsA("TextButton") and string.lower(b.Text) == txt and shown(b) then return b end
+		end
+		return nil
+	end
+	local function jobCard()
+		local n = PGui:FindFirstChild("MainUI")
+		for _, k in ipairs({"Main", "HUD", "Celular", "Aplicativos", "Jobs", "list", "Delivery"}) do
+			n = n and n:FindFirstChild(k)
+		end
+		return n
+	end
+	local function note(t)
+		Rayfield:Notify({Title = "AUTO FARM", Content = t, Duration = 4})
+	end
+	local function ensureJob()
+		local e = empRoot()
+		local list = listPrompts(e and e:FindFirstChild("Prompts"), "emprego")
+		if #list == 0 then note("Prompt de emprego não achado.") return false end
+		if not flyTo(list[1].pos) then return false end
+		holdPrompt(list[1].p)
+		local t0 = tick()
+		while Af.On and tick() - t0 < 8 do
+			task.wait(0.4)
+			local card = jobCard()
+			if card then
+				local sign, quit
+				for _, b in ipairs(card:GetDescendants()) do
+					if b:IsA("TextButton") then
+						local t = string.lower(b.Text)
+						if string.find(t, "demitir", 1, true) then quit = b end
+						if string.find(t, "assinar", 1, true) or string.find(t, "aceitar", 1, true) then sign = b end
+					end
+				end
+				if quit then return true end
+				if sign then
+					if not press(sign) then note("Executor sem getconnections/firesignal.") return false end
+					local t1 = tick()
+					while Af.On and tick() - t1 < 5 do
+						task.wait(0.3)
+						local btn = findText(Af.Tele and "sim" or "não")
+						if btn then
+							press(btn)
+							if Af.Tele then task.wait(4) end
+							return true
+						end
+					end
+					return true
+				end
+			end
+		end
+		note("Não achei o botão do emprego Delivery. Pegue manualmente.")
+		return false
+	end
+	local function cycle()
+		local d = delRoot()
+		if not d then note("Pasta Delivery não achada.") return false end
+		local c = listPrompts(d:FindFirstChild("Coleta"), "coletar")
+		if #c == 0 then note("Ponto de coleta não achado.") return false end
+		if not flyTo(c[1].pos) then return false end
+		holdPrompt(c[1].p)
+		local ent
+		local t0 = tick()
+		while Af.On and tick() - t0 < 8 do
+			ent = listPrompts(d:FindFirstChild("Entrega"), "entregar", destHint())
+			if #ent > 0 then break end
+			task.wait(0.4)
+		end
+		if not ent or #ent == 0 then note("Entrega não apareceu.") return false end
+		for i = 1, math.min(#ent, 3) do
+			if not Af.On then return false end
+			local p = ent[i].p
+			if not flyTo(ent[i].pos) then return false end
+			holdPrompt(p)
+			if not p.Parent or not p.Enabled then return true end
+		end
+		return false
+	end
+	local lbl
+	local function run()
+		if Af.Running then return end
+		Af.Running = true
+		Af.Count = 0
+		if Af.AutoJob and not ensureJob() then
+			Af.On = false
+			Af.Running = false
+			return
+		end
+		local fails = 0
+		while Af.On do
+			if cycle() then
+				Af.Count = Af.Count + 1
+				fails = 0
+				lbl:Set("Entregas feitas: " .. Af.Count)
+				if Af.Max > 0 and Af.Count >= Af.Max then
+					Af.On = false
+					note("Meta de entregas atingida.")
+				end
+			else
+				fails = fails + 1
+				if fails >= 3 and Af.On then
+					Af.On = false
+					note("3 falhas seguidas. Parei.")
+				end
+			end
+			if Af.On then task.wait(1 + math.random() * 1.5) end
+		end
+		local h = getHRP()
+		if h then h.AssemblyLinearVelocity = Vector3.zero end
+		Af.Running = false
+	end
+	TabAf:CreateSection("Delivery")
+	TabAf:CreateToggle({
+		Name = "Auto Farm Delivery",
+		CurrentValue = false,
+		Flag = "AfDelivery",
+		Callback = function(v)
+			Af.On = v
+			if v then task.spawn(run) end
+		end
+	})
+	lbl = TabAf:CreateLabel("Entregas feitas: 0")
+	TabAf:CreateToggle({
+		Name = "Pegar o emprego Delivery automaticamente",
+		CurrentValue = true,
+		Flag = "AfJob",
+		Callback = function(v) Af.AutoJob = v end
+	})
+	TabAf:CreateToggle({
+		Name = "Aceitar teleporte do jogo ao pegar emprego",
+		CurrentValue = false,
+		Flag = "AfTele",
+		Callback = function(v) Af.Tele = v end
+	})
+	TabAf:CreateSlider({
+		Name = "Velocidade de deslocamento",
+		Range = {30, 200},
+		Increment = 5,
+		CurrentValue = 90,
+		Flag = "AfSpeed",
+		Callback = function(v) Af.Speed = v end
+	})
+	TabAf:CreateSlider({
+		Name = "Altura de voo",
+		Range = {40, 300},
+		Increment = 10,
+		CurrentValue = 150,
+		Flag = "AfAlt",
+		Callback = function(v) Af.Alt = v end
+	})
+	TabAf:CreateSlider({
+		Name = "Máx. de entregas (0 = infinito)",
+		Range = {0, 200},
+		Increment = 1,
+		CurrentValue = 0,
+		Flag = "AfMax",
+		Callback = function(v) Af.Max = v end
+	})
+	TabAf:CreateButton({
+		Name = "Parar",
+		Callback = function() Af.On = false end
+	})
+end
 Rayfield:Notify({
 	Title = "ZacK HUB",
 	Content = "Carregado. Tudo desativado.",
