@@ -2098,6 +2098,100 @@ RunService.Heartbeat:Connect(function(dt)
 	doRevistar(p)
 end)
 end
+do
+local TabTp = Window:CreateTab("TELEPORTES", 4483362458)
+local Places = {
+	{"Spawn PF", Vector3.new(2031, 567, -8778)},
+	{"Spawn Civil", Vector3.new(1471, 486, -9315)},
+	{"Spawn Samu", Vector3.new(1029, 488, -9522)},
+	{"Centro (ponto salvo)", Vector3.new(1437, 485, -8674)},
+	{"Prefeitura", Vector3.new(1867, 486, -9196)},
+	{"Hospital (ATM perto)", Vector3.new(1175, 486, -9168)},
+	{"Joalheria", Vector3.new(2148, 488, -9171)},
+	{"Loja de sapatos", Vector3.new(2185, 485, -9468)},
+	{"Elevador PM", Vector3.new(1083, 486, -8611)},
+	{"Farmácia", Vector3.new(4047, 485, -11066)},
+	{"Barbearia", Vector3.new(3851, 485, -11739)},
+	{"Casa dos tios", Vector3.new(4434, 491, -12205)},
+	{"Casa das tias", Vector3.new(-2233, 495, -16469)},
+	{"Posto rodoviário", Vector3.new(-4422, 470, -2740)},
+	{"Spawn Base", Vector3.new(3720, 480, 1552)},
+}
+local names, byName = {}, {}
+for _, p in ipairs(Places) do
+	names[#names + 1] = p[1]
+	byName[p[1]] = p[2]
+end
+local Tp = {Sel = nil, Gradual = true, Speed = 250, Busy = false}
+
+TabTp:CreateSection("Destino")
+TabTp:CreateDropdown({
+	Name = "Escolher lugar",
+	Options = names,
+	CurrentOption = {},
+	MultipleOptions = false,
+	Flag = "TpPlace",
+	Callback = function(o)
+		Tp.Sel = type(o) == "table" and o[1] or o
+	end
+})
+TabTp:CreateToggle({
+	Name = "Teleporte gradual (mais seguro)",
+	CurrentValue = true,
+	Flag = "TpGradual",
+	Callback = function(v) Tp.Gradual = v end
+})
+TabTp:CreateSlider({
+	Name = "Velocidade do deslocamento",
+	Range = {100, 600}, Increment = 25,
+	Suffix = " studs/s", CurrentValue = 250, Flag = "TpSpeed",
+	Callback = function(v) Tp.Speed = v end
+})
+TabTp:CreateButton({
+	Name = "Teleportar",
+	Callback = function()
+		local target = Tp.Sel and byName[Tp.Sel]
+		local hrp = getHRP()
+		if not target or not hrp then
+			Rayfield:Notify({Title = "TELEPORTES", Content = "Escolha um lugar primeiro.", Duration = 3})
+			return
+		end
+		if Tp.Busy then return end
+		local goal = target + Vector3.new(0, 4, 0)
+		if not Tp.Gradual then
+			hrp.CFrame = CFrame.new(goal)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			return
+		end
+		Tp.Busy = true
+		task.spawn(function()
+			local last = tick()
+			while Tp.Busy do
+				task.wait()
+				local r = getHRP()
+				if not r then break end
+				local now = tick()
+				local dt = now - last
+				last = now
+				local d = goal - r.Position
+				local step = Tp.Speed * dt
+				if d.Magnitude <= step then
+					r.CFrame = CFrame.new(goal)
+					r.AssemblyLinearVelocity = Vector3.zero
+					break
+				end
+				r.CFrame = r.CFrame + d.Unit * step
+				r.AssemblyLinearVelocity = Vector3.zero
+			end
+			Tp.Busy = false
+		end)
+	end
+})
+TabTp:CreateButton({
+	Name = "Cancelar deslocamento",
+	Callback = function() Tp.Busy = false end
+})
+end
 Rayfield:Notify({
 	Title = "ZacK HUB",
 	Content = "Carregado. Tudo desativado.",
