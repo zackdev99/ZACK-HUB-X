@@ -2360,9 +2360,9 @@ do
 				end
 				local hv = flat * 3
 				if hv.Magnitude > 20 then hv = hv.Unit * 20 end
-				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(math.max(dy, 0) * 0.6, 0, 35), 0)
+				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 5, 35), 0)
 				if (cur - last).Magnitude < 0.03 then still = still + 1 else still = 0 end
-				if still > 60 then
+				if still > 90 and dy < 6 then
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
 				end
