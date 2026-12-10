@@ -2285,7 +2285,7 @@ end
 local TabAf = Window:CreateTab("AUTO FARM", 4483362458)
 do
 	local PGui = LocalPlayer:WaitForChild("PlayerGui")
-	local Af = {On = false, Running = false, Speed = 90, Alt = 150, AutoJob = true, Tele = false, Max = 0, Count = 0}
+	local Af = {On = false, Running = false, Speed = 90, Alt = 150, AutoJob = true, Tele = true, Max = 0, Count = 0}
 	local function empRoot()
 		local w = Workspace:FindFirstChild("world")
 		local s = w and w:FindFirstChild("Sistemas")
@@ -2341,7 +2341,18 @@ do
 		local rp = RaycastParams.new()
 		rp.FilterType = Enum.RaycastFilterType.Exclude
 		rp.FilterDescendantsInstances = {seat:FindFirstAncestorWhichIsA("Model"), getChar()}
-		local stage, t0, still, last, landT = 1, tick(), 0, seat.Position, nil
+		local stage, t0, still, last, landT = 3, tick(), 0, seat.Position, nil
+		local model = tpCarModel(seat)
+		local goal = pos + Vector3.new(0, 220, 0)
+		local dv = goal - seat.Position
+		if model then
+			model:PivotTo(model:GetPivot() + dv)
+		else
+			root.CFrame = root.CFrame + dv
+		end
+		root.AssemblyLinearVelocity = Vector3.zero
+		task.wait(0.3)
+		local gT = tick()
 		while Af.On and tick() - t0 < 240 do
 			task.wait()
 			if not root.Parent then return false end
@@ -2363,9 +2374,14 @@ do
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
 				end
+				local far = Workspace:Raycast(cur, Vector3.new(0, -800, 0), rp)
 				local hv = flat * 3
 				if hv.Magnitude > 20 then hv = hv.Unit * 20 end
-				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 5, 35), 0)
+				if not far and dy > 12 and tick() - gT < 25 then
+					root.AssemblyLinearVelocity = Vector3.zero
+				else
+					root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 5, 35), 0)
+				end
 				if (cur - last).Magnitude < 0.03 then still = still + 1 else still = 0 end
 				if still > 90 and (dy < 6 or onGround) then
 					root.AssemblyLinearVelocity = Vector3.zero
@@ -2382,6 +2398,8 @@ do
 		local hum = getHum()
 		local seat = hum and hum.SeatPart
 		local root = seat and (seat.AssemblyRootPart or seat) or getHRP()
+		p.RequiresLineOfSight = false
+		p.MaxActivationDistance = math.max(p.MaxActivationDistance, 20)
 		p:InputHoldBegin()
 		local t0, need = tick(), p.HoldDuration + 0.25
 		while tick() - t0 < need and Af.On do
@@ -2647,24 +2665,59 @@ do
 		if n and shown(n) then return n end
 		return nil
 	end
-	local function takeJob()
-		if not goTo(W.Pref) then return false end
-		leaveCar()
+	local function diagJob()
+		local mu = PGui:FindFirstChild("MainUI")
+		local mn = mu and mu:FindFirstChild("manos")
+		local js = mn and mn:FindFirstChild("job_selection")
+		local b = js and js:FindFirstChild("list")
+		b = b and b:FindFirstChild("Delivery")
+		b = b and b:FindFirstChild("TextButton")
+		local conn = "?"
+		if b and getconnections then conn = #getconnections(b.MouseButton1Click) .. "/" .. #getconnections(b.Activated) end
+		return "MainUI=" .. tostring(mu ~= nil) .. " manos=" .. tostring(mn ~= nil)
+			.. " job_sel=" .. tostring(js ~= nil) .. " vis=" .. tostring(js and js.Visible)
+			.. " btn=" .. tostring(b ~= nil) .. " btnShown=" .. tostring(b and shown(b) or false)
+			.. " conn=" .. conn
+	end
+	local function waitSign(sec)
+		local t0 = tick()
+		while Af.On and tick() - t0 < sec do
+			local b = occupationSign()
+			if b then return b end
+			task.wait(0.3)
+		end
+		return nil
+	end
+	local function pickJob()
 		local e = empRoot()
-		if not doPrompt(e and e:FindFirstChild("Prompts"), "emprego", W.Emp) then
+		local pr = e and e:FindFirstChild("Prompts")
+		if not doPrompt(pr, "emprego", W.Emp) then
 			note("Prompt do atendente não achado.")
 			return false
 		end
-		local t0 = tick()
-		while Af.On and tick() - t0 < 5 do
-			local b = occupationSign()
-			if b then
-				clickGui(b)
-				answerTele()
-				return true
+		local b = waitSign(4)
+		if not b then
+			local l = listPrompts(pr, "emprego", W.Emp)
+			if l[1] and fireproximityprompt then
+				fireproximityprompt(l[1].p, 1, true)
+				b = waitSign(4)
 			end
-			task.wait(0.4)
 		end
+		if not b then
+			note("Tela de emprego não abriu. " .. diagJob())
+			return false
+		end
+		task.wait(0.4)
+		clickGui(b)
+		task.wait(1.2)
+		if occupationSign() then clickGui(b) end
+		if not answerTele() then note("Sem pergunta Sim/Não. " .. diagJob()) end
+		return true
+	end
+	local function takeJob()
+		if not goTo(W.Pref) then return false end
+		leaveCar()
+		if pickJob() then return true end
 		local ok = ensureJob(false)
 		if ok and Af.Tele then task.wait(6) end
 		return ok
@@ -2769,9 +2822,21 @@ do
 	})
 	TabAf:CreateToggle({
 		Name = "Aceitar teleporte do jogo ao pegar emprego",
-		CurrentValue = false,
+		CurrentValue = true,
 		Flag = "AfTele",
 		Callback = function(v) Af.Tele = v end
+	})
+	TabAf:CreateButton({
+		Name = "Testar: pegar emprego (fique perto do atendente)",
+		Callback = function()
+			if Af.Running then return end
+			Af.On = true
+			task.spawn(function()
+				local ok = pickJob()
+				note(ok and "Teste: emprego pego." or "Teste falhou.")
+				Af.On = false
+			end)
+		end
 	})
 	TabAf:CreateSlider({
 		Name = "Velocidade de deslocamento",
