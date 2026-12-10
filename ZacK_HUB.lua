@@ -2338,7 +2338,7 @@ do
 		if not seat then note("Entre no veículo: o deslocamento só roda dentro dele.") return false end
 		local root = seat.AssemblyRootPart or seat
 		local cruise = math.max(root.Position.Y, pos.Y) + Af.Alt
-		local stage, t0, still, last = 1, tick(), 0, seat.Position
+		local stage, t0, still, last, landT = 1, tick(), 0, seat.Position, nil
 		while Af.On and tick() - t0 < 240 do
 			task.wait()
 			if not root.Parent then return false end
@@ -2353,7 +2353,8 @@ do
 				root.AssemblyLinearVelocity = flat.Unit * sp + Vector3.new(0, (cruise - cur.Y) * 2, 0)
 			else
 				local dy = cur.Y - (pos.Y + 0.5)
-				if dy < 1 and flat.Magnitude < 3 then
+				if dy < 2 then landT = landT or tick() else landT = nil end
+				if (dy < 1 and flat.Magnitude < 3) or (landT and tick() - landT > 2.5) then
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
 				end
@@ -2620,6 +2621,34 @@ do
 		holdPrompt(l[1].p)
 		return true
 	end
+	local function answerTele()
+		local t1 = tick()
+		while Af.On and tick() - t1 < 6 do
+			task.wait(0.4)
+			local btn = findText(Af.Tele and "sim" or "não")
+			if btn then
+				clickGui(btn)
+				task.wait(Af.Tele and 6 or 1)
+				return true
+			end
+		end
+		return false
+	end
+	local function occupationSign()
+		for _, l in ipairs(PGui:GetDescendants()) do
+			if l:IsA("TextLabel") and string.lower(l.Text) == "delivery" and shown(l) and not l:IsDescendantOf(celGui() or l) then
+				local card = l.Parent
+				for _ = 1, 3 do
+					if not card then break end
+					for _, b in ipairs(card:GetDescendants()) do
+						if b:IsA("TextButton") and string.find(string.lower(b.Text), "assinar", 1, true) then return b end
+					end
+					card = card.Parent
+				end
+			end
+		end
+		return nil
+	end
 	local function takeJob()
 		if not goTo(W.Pref) then return false end
 		leaveCar()
@@ -2627,6 +2656,16 @@ do
 		if not doPrompt(e and e:FindFirstChild("Prompts"), "emprego", W.Emp) then
 			note("Prompt do atendente não achado.")
 			return false
+		end
+		local t0 = tick()
+		while Af.On and tick() - t0 < 5 do
+			local b = occupationSign()
+			if b then
+				clickGui(b)
+				answerTele()
+				return true
+			end
+			task.wait(0.4)
 		end
 		local ok = ensureJob(false)
 		if ok and Af.Tele then task.wait(6) end
