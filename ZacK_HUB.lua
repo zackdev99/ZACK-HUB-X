@@ -2454,21 +2454,35 @@ do
 		if not (tool and hum) then note("Tool Celular não achada na mochila.") return false end
 		if tool.Parent ~= ch then hum:EquipTool(tool) end
 		task.wait(1.2)
-		local t0, opened = tick(), 0
+		local t0, opened, warned = tick(), 0, false
 		while Af.On and tick() - t0 < 15 do
 			local card = jobCard()
 			if card and shown(card) then
 				local sign, quit
 				for _, b in ipairs(card:GetDescendants()) do
-					if b:IsA("TextButton") then
-						local t = string.lower(b.Text)
+					if b:IsA("GuiObject") then
+						local t = string.lower(b.Name .. " " .. ((b:IsA("TextButton") or b:IsA("TextLabel")) and b.Text or ""))
 						if string.find(t, "demitir", 1, true) then quit = b end
 						if string.find(t, "assinar", 1, true) or string.find(t, "aceitar", 1, true) then sign = b end
 					end
 				end
 				if quit then hum:UnequipTools() return true, "has" end
+				if not sign and not warned and tick() - t0 > 8 then
+					warned = true
+					local names = {}
+					for _, b in ipairs(card:GetDescendants()) do
+						if b:IsA("GuiButton") or b:IsA("TextLabel") then names[#names + 1] = b.ClassName .. ":" .. b.Name end
+						if #names >= 8 then break end
+					end
+					note("Card sem botão. Achei: " .. table.concat(names, ", "))
+				end
 				if sign then
 					if check then hum:UnequipTools() return true, "free" end
+					local list = card.Parent
+					if list and list:IsA("ScrollingFrame") then
+						list.CanvasPosition = Vector2.new(0, math.max(0, list.CanvasPosition.Y + card.AbsolutePosition.Y - list.AbsolutePosition.Y))
+						task.wait(0.4)
+					end
 					clickGui(sign)
 					local t1 = tick()
 					while Af.On and tick() - t1 < 6 do
