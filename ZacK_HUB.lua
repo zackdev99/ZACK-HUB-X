@@ -12,30 +12,47 @@ if G2 then
 		function W:CreateTab(name)
 			local gt = gw:CreateTab({name = name})
 			local T = {}
-			function T:CreateSection(n) gt:CreateSection({name = n}) end
+			local Dummy = {Set = function() end, Refresh = function() end, Destroy = function() end}
+			local function mkEl(kind, ename, fn)
+				local ok, r = pcall(fn)
+				if ok then return r or Dummy end
+				local msg = "[" .. name .. "] " .. kind .. " '" .. tostring(ename) .. "': " .. tostring(r)
+				warn(msg)
+				if gw.Notify then gw:Notify({title = "Erro no Gen2", content = msg, duration = 8}) end
+				return Dummy
+			end
+			function T:CreateSection(n) return mkEl("Section", n, function() return gt:CreateSection({name = n}) end) end
 			function T:CreateLabel(t)
-				local h = gt:CreateText({text = t})
+				local h = mkEl("Text", t, function() return gt:CreateText({text = t}) end)
 				return {Set = function(_, s) h:Set(tostring(s)) end}
 			end
-			function T:CreateButton(c) return gt:CreateButton({name = c.Name, callback = c.Callback}) end
+			function T:CreateButton(c) return mkEl("Button", c.Name, function() return gt:CreateButton({name = c.Name, callback = c.Callback}) end) end
 			function T:CreateToggle(c)
-				return gt:CreateToggle({name = c.Name, value = c.CurrentValue, forgetState = true, callback = c.Callback})
+				return mkEl("Toggle", c.Name, function() return gt:CreateToggle({name = c.Name, value = c.CurrentValue, forgetState = true, callback = c.Callback}) end)
 			end
 			function T:CreateSlider(c)
-				return gt:CreateSlider({name = c.Name, range = c.Range, increment = c.Increment, value = c.CurrentValue, suffix = c.Suffix, forgetState = true, callback = function(v) c.Callback(v) end})
+				return mkEl("Slider", c.Name, function()
+					return gt:CreateSlider({name = c.Name, range = c.Range, increment = c.Increment, value = c.CurrentValue, suffix = c.Suffix, forgetState = true, callback = function(v) c.Callback(v) end})
+				end)
 			end
 			function T:CreateDropdown(c)
-				return gt:CreateDropdown({name = c.Name, options = c.Options, value = c.CurrentOption, multiSelect = c.MultipleOptions, forgetState = true,
-					callback = function(s)
-						if type(s) ~= "table" then s = {s} end
-						c.Callback(s)
-					end})
+				return mkEl("Dropdown", c.Name, function()
+					return gt:CreateDropdown({name = c.Name, options = c.Options, value = c.CurrentOption, multiSelect = c.MultipleOptions, forgetState = true,
+						callback = function(s)
+							if type(s) ~= "table" then s = {s} end
+							c.Callback(s)
+						end})
+				end)
 			end
 			function T:CreateInput(c)
-				return gt:CreateInput({name = c.Name, value = c.CurrentValue or "", placeholder = c.PlaceholderText, forgetState = true, callback = c.Callback})
+				return mkEl("Input", c.Name, function()
+					return gt:CreateInput({name = c.Name, value = c.CurrentValue or "", placeholder = c.PlaceholderText, forgetState = true, callback = c.Callback})
+				end)
 			end
 			function T:CreateColorPicker(c)
-				return gt:CreateColorPicker({name = c.Name, color = c.Color, forgetState = true, callback = function(col) c.Callback(col) end})
+				return mkEl("ColorPicker", c.Name, function()
+					return gt:CreateColorPicker({name = c.Name, color = c.Color, forgetState = true, callback = function(col) c.Callback(col) end})
+				end)
 			end
 			return T
 		end
