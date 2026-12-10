@@ -2327,12 +2327,16 @@ do
 		end
 		return nil
 	end
+	local function note(t)
+		Rayfield:Notify({Title = "AUTO FARM", Content = t, Duration = 4})
+	end
 	local function flyTo(pos)
 		local hrp = getHRP()
 		if not hrp then return false end
 		local hum = getHum()
 		local seat = hum and hum.SeatPart
-		local root = seat and (seat.AssemblyRootPart or seat) or hrp
+		if not seat then note("Entre no veículo: o deslocamento só roda dentro dele.") return false end
+		local root = seat.AssemblyRootPart or seat
 		local cruise = math.max(root.Position.Y, pos.Y) + Af.Alt
 		local stage, t0, still, last = 1, tick(), 0, root.Position
 		while Af.On and tick() - t0 < 240 do
@@ -2408,7 +2412,10 @@ do
 	end
 	local function findText(txt)
 		for _, b in ipairs(PGui:GetDescendants()) do
-			if b:IsA("TextButton") and string.lower(b.Text) == txt and shown(b) then return b end
+			if b:IsA("TextButton") and shown(b) then
+				local t = string.lower((string.gsub(string.gsub(b.Text, "Ã", "ã"), "^%s*(.-)%s*$", "%1")))
+				if t == txt or (txt == "não" and t == "nao") then return b end
+			end
 		end
 		return nil
 	end
@@ -2419,20 +2426,38 @@ do
 		end
 		return n
 	end
-	local function note(t)
-		Rayfield:Notify({Title = "AUTO FARM", Content = t, Duration = 4})
+	local function clickGui(g)
+		local t = g
+		if not t:IsA("GuiButton") then
+			local a = t:FindFirstAncestorWhichIsA("GuiButton")
+			if a then t = a end
+		end
+		if t:IsA("GuiButton") and press(t) then return true end
+		local vim = game:GetService("VirtualInputManager")
+		local c = g.AbsolutePosition + g.AbsoluteSize / 2 + game:GetService("GuiService"):GetGuiInset()
+		vim:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 0)
+		task.wait(0.06)
+		vim:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 0)
+		return true
 	end
-	local function ensureJob()
-		local e = empRoot()
-		local list = listPrompts(e and e:FindFirstChild("Prompts"), "emprego")
-		if #list == 0 then note("Prompt de emprego não achado.") return false end
-		if not flyTo(list[1].pos) then return false end
-		holdPrompt(list[1].p)
-		local t0 = tick()
-		while Af.On and tick() - t0 < 8 do
-			task.wait(0.4)
+	local function celGui()
+		local n = PGui:FindFirstChild("MainUI")
+		for _, k in ipairs({"Main", "HUD", "Celular"}) do
+			n = n and n:FindFirstChild(k)
+		end
+		return n
+	end
+	local function ensureJob(check)
+		local ch = getChar()
+		local hum = getHum()
+		local tool = LocalPlayer.Backpack:FindFirstChild("Celular") or (ch and ch:FindFirstChild("Celular"))
+		if not (tool and hum) then note("Tool Celular não achada na mochila.") return false end
+		if tool.Parent ~= ch then hum:EquipTool(tool) end
+		task.wait(1.2)
+		local t0, opened = tick(), 0
+		while Af.On and tick() - t0 < 15 do
 			local card = jobCard()
-			if card then
+			if card and shown(card) then
 				local sign, quit
 				for _, b in ipairs(card:GetDescendants()) do
 					if b:IsA("TextButton") then
@@ -2441,33 +2466,171 @@ do
 						if string.find(t, "assinar", 1, true) or string.find(t, "aceitar", 1, true) then sign = b end
 					end
 				end
-				if quit then return true end
+				if quit then hum:UnequipTools() return true, "has" end
 				if sign then
-					if not press(sign) then note("Executor sem getconnections/firesignal.") return false end
+					if check then hum:UnequipTools() return true, "free" end
+					clickGui(sign)
 					local t1 = tick()
-					while Af.On and tick() - t1 < 5 do
-						task.wait(0.3)
+					while Af.On and tick() - t1 < 6 do
+						task.wait(0.4)
 						local btn = findText(Af.Tele and "sim" or "não")
 						if btn then
-							press(btn)
-							if Af.Tele then task.wait(4) end
+							clickGui(btn)
+							task.wait(Af.Tele and 5 or 1)
+							hum:UnequipTools()
 							return true
 						end
 					end
+					hum:UnequipTools()
 					return true
 				end
+			elseif tick() - opened > 3 then
+				local cel = celGui()
+				local ic = cel
+				for _, k in ipairs({"Tela", "Atalhos", "JobsSlot", "Jobs"}) do
+					ic = ic and ic:FindFirstChild(k)
+				end
+				if ic and shown(ic) then
+					clickGui(ic)
+					opened = tick()
+				end
+			end
+			task.wait(0.5)
+		end
+		hum:UnequipTools()
+		note("Não achei o app de emprego no celular. Use CELULAR no scanner e me mande.")
+		return false, "?"
+	end
+	local function myVehicle()
+		local w = Workspace:FindFirstChild("world")
+		local vs = w and w:FindFirstChild("Vehicles")
+		local m = vs and (vs:FindFirstChild(LocalPlayer.Name .. "_Carro") or vs:FindFirstChild(LocalPlayer.Name .. "_Fixo"))
+		return m and m:FindFirstChild("DriveSeat", true)
+	end
+	local PFS = game:GetService("PathfindingService")
+	local function walkTo(pos, limit, near)
+		near = near or 7
+		local hum, t0 = getHum(), tick()
+		while Af.On and tick() - t0 < limit do
+			local h = getHRP()
+			if not (hum and h) then return false end
+			if (h.Position - pos).Magnitude < near then return true end
+			local path = PFS:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true})
+			path:ComputeAsync(h.Position, pos)
+			if path.Status == Enum.PathStatus.Success then
+				for _, w in ipairs(path:GetWaypoints()) do
+					if not Af.On then return false end
+					if w.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+					hum:MoveTo(w.Position)
+					local ts = tick()
+					while (h.Position - w.Position).Magnitude > 4 and tick() - ts < 2.5 do task.wait(0.1) end
+					if (h.Position - pos).Magnitude < near then return true end
+				end
+			else
+				hum:MoveTo(pos)
+				task.wait(0.5)
 			end
 		end
-		note("Não achei o botão do emprego Delivery. Pegue manualmente.")
+		local h = getHRP()
+		return h ~= nil and (h.Position - pos).Magnitude < near * 2
+	end
+	local function ensureVehicle()
+		local hum = getHum()
+		if hum and hum.SeatPart then return true end
+		for _ = 1, 3 do
+			local seat = myVehicle()
+			if not seat then note("Seu veículo não está na rua. Retire-o da garagem.") return false end
+			if not walkTo(seat.Position, 90) then return false end
+			local pr
+			for _, d in ipairs(seat:GetDescendants()) do
+				if d:IsA("ProximityPrompt") then pr = d break end
+			end
+			if pr then holdPrompt(pr) end
+			local t0 = tick()
+			while Af.On and tick() - t0 < 3 do
+				if hum.SeatPart then return true end
+				task.wait(0.2)
+			end
+		end
+		note("Não consegui entrar no veículo.")
 		return false
+	end
+	local function goTo(pos)
+		return ensureVehicle() and flyTo(pos)
+	end
+	local function holdSmart(p)
+		holdPrompt(p)
+		if p.Parent and p.Enabled then
+			local h = getHum()
+			if h and h.SeatPart then
+				h.Sit = false
+				task.wait(0.8)
+				holdPrompt(p)
+			end
+		end
+	end
+	local W = {
+		Pref = Vector3.new(1737.7, 532.89, -9201.68),
+		Emp = Vector3.new(1805.45, 533.55, -9184.05),
+		Loc = Vector3.new(1639.2, 533.1, -9698.83),
+		Tar = Vector3.new(1643.2, 532.97, -9718.38),
+		Col = Vector3.new(1647.47, 532.87, -9716.6),
+	}
+	local function leaveCar()
+		local h = getHum()
+		if h and h.SeatPart then
+			h.Sit = false
+			h:ChangeState(Enum.HumanoidStateType.Jumping)
+			task.wait(0.9)
+		end
+	end
+	local function doPrompt(root, word, pos)
+		walkTo(pos, 60, 6)
+		local l = listPrompts(root, word, pos)
+		if #l == 0 or (l[1].pos - pos).Magnitude > 40 then return false end
+		walkTo(l[1].pos, 15, 9)
+		holdPrompt(l[1].p)
+		return true
+	end
+	local function takeJob()
+		if not goTo(W.Pref) then return false end
+		leaveCar()
+		local e = empRoot()
+		if not doPrompt(e and e:FindFirstChild("Prompts"), "emprego", W.Emp) then
+			note("Prompt do atendente não achado.")
+			return false
+		end
+		local ok = ensureJob(false)
+		if ok and Af.Tele then task.wait(6) end
+		return ok
+	end
+	local function questRoot()
+		local w = Workspace:FindFirstChild("world")
+		local s = w and w:FindFirstChild("Sistemas")
+		return s and s:FindFirstChild("Quests")
 	end
 	local function cycle()
 		local d = delRoot()
-		if not d then note("Pasta Delivery não achada.") return false end
-		local c = listPrompts(d:FindFirstChild("Coleta"), "coletar")
-		if #c == 0 then note("Ponto de coleta não achado.") return false end
-		if not flyTo(c[1].pos) then return false end
-		holdPrompt(c[1].p)
+		local h = getHRP()
+		if not (d and h) then note("Pasta Delivery não achada.") return false end
+		if (h.Position - W.Loc).Magnitude > 60 and not goTo(W.Loc) then return false end
+		leaveCar()
+		if not Af.QuestDone then
+			if doPrompt(questRoot(), "tarefa", W.Tar) then
+				local t0 = tick()
+				while Af.On and tick() - t0 < 3 do
+					local b = findText("sim") or findText("aceitar")
+					if b then clickGui(b) break end
+					task.wait(0.3)
+				end
+				task.wait(1)
+			end
+			Af.QuestDone = true
+		end
+		if not doPrompt(d:FindFirstChild("Coleta"), "coletar", W.Col) then
+			note("Ponto de coleta não achado.")
+			return false
+		end
 		local ent
 		local t0 = tick()
 		while Af.On and tick() - t0 < 8 do
@@ -2479,8 +2642,8 @@ do
 		for i = 1, math.min(#ent, 3) do
 			if not Af.On then return false end
 			local p = ent[i].p
-			if not flyTo(ent[i].pos) then return false end
-			holdPrompt(p)
+			if not goTo(ent[i].pos) then return false end
+			holdSmart(p)
 			if not p.Parent or not p.Enabled then return true end
 		end
 		return false
@@ -2490,10 +2653,14 @@ do
 		if Af.Running then return end
 		Af.Running = true
 		Af.Count = 0
-		if Af.AutoJob and not ensureJob() then
-			Af.On = false
-			Af.Running = false
-			return
+		Af.QuestDone = false
+		if Af.AutoJob then
+			local ok, st = ensureJob(true)
+			if not ok then
+				Af.On = false
+			elseif st == "free" and not takeJob() then
+				Af.On = false
+			end
 		end
 		local fails = 0
 		while Af.On do
