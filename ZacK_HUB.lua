@@ -2522,31 +2522,45 @@ do
 		return m and m:FindFirstChild("DriveSeat", true)
 	end
 	local PFS = game:GetService("PathfindingService")
+	-- Anda em velocidade normal (18/s) ate o ponto, atravessando paredes/telhados se preciso
+	local function slideTo(pos, near)
+		local hrp = getHRP()
+		local t0 = tick()
+		while Af.On and hrp and hrp.Parent and tick() - t0 < 60 do
+			local d = pos - hrp.Position
+			if d.Magnitude < near then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				return true
+			end
+			local dt = task.wait()
+			hrp.CFrame = hrp.CFrame + d.Unit * math.min(d.Magnitude, 18 * dt)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+		end
+		return false
+	end
 	local function walkTo(pos, limit, near)
 		near = near or 7
 		local hum, t0 = getHum(), tick()
-		while Af.On and tick() - t0 < limit do
-			local h = getHRP()
-			if not (hum and h) then return false end
+		local h = getHRP()
+		if not (hum and h) then return false end
+		if math.abs(h.Position.Y - pos.Y) > 6 then return slideTo(pos, near) end
+		while Af.On and tick() - t0 < math.min(limit, 12) do
+			h = getHRP()
+			if not h then return false end
 			if (h.Position - pos).Magnitude < near then return true end
 			local path = PFS:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true})
 			path:ComputeAsync(h.Position, pos)
-			if path.Status == Enum.PathStatus.Success then
-				for _, w in ipairs(path:GetWaypoints()) do
-					if not Af.On then return false end
-					if w.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
-					hum:MoveTo(w.Position)
-					local ts = tick()
-					while (h.Position - w.Position).Magnitude > 4 and tick() - ts < 2.5 do task.wait(0.1) end
-					if (h.Position - pos).Magnitude < near then return true end
-				end
-			else
-				hum:MoveTo(pos)
-				task.wait(0.5)
+			if path.Status ~= Enum.PathStatus.Success then break end
+			for _, w in ipairs(path:GetWaypoints()) do
+				if not Af.On then return false end
+				if w.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+				hum:MoveTo(w.Position)
+				local ts = tick()
+				while (h.Position - w.Position).Magnitude > 4 and tick() - ts < 2.5 do task.wait(0.1) end
+				if (h.Position - pos).Magnitude < near then return true end
 			end
 		end
-		local h = getHRP()
-		return h ~= nil and (h.Position - pos).Magnitude < near * 2
+		return slideTo(pos, near)
 	end
 	local function ensureVehicle()
 		local hum = getHum()
