@@ -2338,6 +2338,9 @@ do
 		if not seat then note("Entre no veículo: o deslocamento só roda dentro dele.") return false end
 		local root = seat.AssemblyRootPart or seat
 		local cruise = math.max(root.Position.Y, pos.Y) + Af.Alt
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = {seat:FindFirstAncestorWhichIsA("Model"), getChar()}
 		local stage, t0, still, last, landT = 1, tick(), 0, seat.Position, nil
 		while Af.On and tick() - t0 < 240 do
 			task.wait()
@@ -2353,7 +2356,9 @@ do
 				root.AssemblyLinearVelocity = flat.Unit * sp + Vector3.new(0, (cruise - cur.Y) * 2, 0)
 			else
 				local dy = cur.Y - (pos.Y + 0.5)
-				if dy < 2 then landT = landT or tick() else landT = nil end
+				local g = Workspace:Raycast(cur, Vector3.new(0, -60, 0), rp)
+				local onGround = g ~= nil and (cur.Y - g.Position.Y) < 4.5
+				if dy < 2 or onGround then landT = landT or tick() else landT = nil end
 				if (dy < 1 and flat.Magnitude < 3) or (landT and tick() - landT > 2.5) then
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
@@ -2362,7 +2367,7 @@ do
 				if hv.Magnitude > 20 then hv = hv.Unit * 20 end
 				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 5, 35), 0)
 				if (cur - last).Magnitude < 0.03 then still = still + 1 else still = 0 end
-				if still > 90 and dy < 6 then
+				if still > 90 and (dy < 6 or onGround) then
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
 				end
@@ -2635,18 +2640,11 @@ do
 		return false
 	end
 	local function occupationSign()
-		for _, l in ipairs(PGui:GetDescendants()) do
-			if l:IsA("TextLabel") and string.lower(l.Text) == "delivery" and shown(l) and not l:IsDescendantOf(celGui() or l) then
-				local card = l.Parent
-				for _ = 1, 3 do
-					if not card then break end
-					for _, b in ipairs(card:GetDescendants()) do
-						if b:IsA("TextButton") and string.find(string.lower(b.Text), "assinar", 1, true) then return b end
-					end
-					card = card.Parent
-				end
-			end
+		local n = PGui:FindFirstChild("MainUI")
+		for _, k in ipairs({"manos", "job_selection", "list", "Delivery", "TextButton"}) do
+			n = n and n:FindFirstChild(k)
 		end
+		if n and shown(n) then return n end
 		return nil
 	end
 	local function takeJob()
