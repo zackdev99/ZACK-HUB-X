@@ -420,6 +420,34 @@ TabAim:CreateButton({
 		AimIgnoreDD:Set({})
 	end
 })
+TabESP:CreateButton({
+	Name = "Copiar dados do carro mais perto (p/ achar o nome)",
+	Callback = function()
+		local myHRP = getHRP()
+		local w = Workspace:FindFirstChild("world")
+		local vf = w and w:FindFirstChild("Vehicles")
+		if not (myHRP and vf) then return end
+		local best, bd
+		for _, m in ipairs(vf:GetChildren()) do
+			if m:IsA("Model") then
+				local d = (m:GetPivot().Position - myHRP.Position).Magnitude
+				if not bd or d < bd then best, bd = m, d end
+			end
+		end
+		if not best then return end
+		local out = {"Carro: " .. best:GetFullName()}
+		for n, v in pairs(best:GetAttributes()) do table.insert(out, "ATTR " .. n .. " = " .. tostring(v)) end
+		for _, c in ipairs(best:GetDescendants()) do
+			local line = c.ClassName .. " " .. c.Name
+			if c:IsA("ValueBase") then line = line .. " = " .. tostring(c.Value) end
+			if c:IsA("TextLabel") or c:IsA("TextButton") then line = line .. " = " .. c.Text end
+			table.insert(out, line)
+			if #out > 150 then break end
+		end
+		if setclipboard then setclipboard(table.concat(out, "\n")) end
+		Rayfield:Notify({Title = "ZacK HUB", Content = "Dados do carro copiados (" .. #out .. " linhas). Cole aqui no chat.", Duration = 5})
+	end
+})
 local FriendCache = {}
 local function cacheFriend(plr)
 	task.spawn(function()
@@ -929,6 +957,20 @@ local function updateESP(plr)
 		d.Tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
 	end
 end
+local CarKeys = {"modelo", "model", "carname", "car", "carro", "veiculo", "vehiclename", "displayname", "nome", "name"}
+local function carName(m, owner)
+	for _, k in ipairs(CarKeys) do
+		for n, v in pairs(m:GetAttributes()) do
+			if n:lower() == k and type(v) == "string" and v ~= "" then return v end
+		end
+	end
+	for _, k in ipairs(CarKeys) do
+		for _, c in ipairs(m:GetChildren()) do
+			if c:IsA("StringValue") and c.Name:lower() == k and c.Value ~= "" then return c.Value end
+		end
+	end
+	return owner
+end
 local CarESP = {labels = {}, list = {}, t = 0}
 local function updateCars()
 	local used = 0
@@ -963,9 +1005,8 @@ local function updateCars()
 							CarESP.labels[used] = l
 						end
 						local owner = m.Name:gsub("_Carro$", ""):gsub("_Fixo$", "")
-						local model = m:GetAttribute("Modelo") or m:GetAttribute("Model") or m:GetAttribute("CarName") or m:GetAttribute("Name")
 						l.TextColor3 = State.ESPRainbow and Color3.fromHSV((tick() * 0.4) % 1, 1, 1) or Color3.fromRGB(255, 200, 40)
-						l.Text = (model and (tostring(model) .. " | ") or "") .. owner .. "\n" .. math.floor(dist) .. " studs"
+						l.Text = carName(m, owner) .. "\n" .. math.floor(dist) .. " studs"
 						l.Position = UDim2.fromOffset(p.X, p.Y)
 						l.Visible = true
 					end
