@@ -712,6 +712,45 @@ TabESP:CreateToggle({
 	Flag = "ESPHighlight",
 	Callback = function(v) State.ESPHighlight = v end
 })
+TabESP:CreateSection("Extras do ESP")
+TabESP:CreateToggle({
+	Name = "ESP Amigo (roxo)",
+	CurrentValue = false,
+	Flag = "ESPFriend",
+	Callback = function(v) State.ESPFriend = v end
+})
+TabESP:CreateToggle({
+	Name = "ESP Rainbow",
+	CurrentValue = false,
+	Flag = "ESPRainbow",
+	Callback = function(v) State.ESPRainbow = v end
+})
+TabESP:CreateToggle({
+	Name = "ESP Tool (item equipado)",
+	CurrentValue = false,
+	Flag = "ESPTool",
+	Callback = function(v) State.ESPTool = v end
+})
+TabESP:CreateToggle({
+	Name = "ESP Carros e modelo",
+	CurrentValue = false,
+	Flag = "ESPCar",
+	Callback = function(v) State.ESPCar = v end
+})
+local FriendCache = {}
+local function isFriend(plr)
+	if FriendCache[plr] == nil then
+		FriendCache[plr] = false
+		task.spawn(function() FriendCache[plr] = LocalPlayer:IsFriendsWith(plr.UserId) end)
+	end
+	return FriendCache[plr]
+end
+Players.PlayerRemoving:Connect(function(plr) FriendCache[plr] = nil end)
+local RoleColors = {
+	bope = Color3.fromRGB(15, 15, 15),
+	pm = Color3.fromRGB(30, 120, 255),
+	prf = Color3.fromRGB(40, 200, 70),
+}
 local ESPData = {}
 local function createGuiESP()
 	local d = {}
@@ -784,11 +823,14 @@ local function updateESP(plr)
 		if not ESPT.Roles[tn] then valid = false end
 	end
 	local roleColor = State.ESPColor
-	local isPM = plr.Team and plr.Team.Name:lower() == "pm"
+	local teamKey = plr.Team and plr.Team.Name:lower() or ""
+	local isPM = teamKey == "pm"
 	if ESPT.UseTeamColor and plr.Team then
 		roleColor = plr.Team.TeamColor.Color
 	end
-	if isPM then roleColor = Color3.fromRGB(30, 120, 255) end
+	if RoleColors[teamKey] then roleColor = RoleColors[teamKey] end
+	if State.ESPFriend and isFriend(plr) then roleColor = Color3.fromRGB(170, 60, 255) end
+	if State.ESPRainbow then roleColor = Color3.fromHSV((tick() * 0.4) % 1, 1, 1) end
 	if valid and State.ESPHighlight then
 		if not data.hl or data.hl.Parent ~= char then
 			if data.hl then data.hl:Destroy() end
@@ -843,11 +885,16 @@ local function updateESP(plr)
 	if State.ESPName then
 		d.Name.TextSize = size
 		d.Name.TextColor3 = color
+		d.Name.TextStrokeColor3 = (color.R + color.G + color.B < 0.5) and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
 		d.Name.Text = ((ESPT.ShowRole or isPM) and plr.Team) and (plr.DisplayName .. " [" .. plr.Team.Name .. "]") or plr.DisplayName
 		d.Name.Size = UDim2.fromOffset(200, size + 3)
 		d.Name.Position = UDim2.fromOffset(cx, top.Y - 2)
 	end
 	local parts = {}
+	if State.ESPTool then
+		local tool = char:FindFirstChildOfClass("Tool")
+		if tool then table.insert(parts, "[" .. tool.Name .. "]") end
+	end
 	if State.ESPDist then table.insert(parts, math.floor(dist) .. " studs") end
 	if State.ESPHealth and hum then table.insert(parts, math.floor(hum.Health) .. " HP") end
 	d.Info.Visible = #parts > 0
@@ -882,6 +929,52 @@ local function updateESP(plr)
 		d.Tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
 	end
 end
+local CarESP = {labels = {}, list = {}, t = 0}
+local function updateCars()
+	local used = 0
+	local myHRP = getHRP()
+	if State.ESPCar and myHRP then
+		if tick() - CarESP.t > 2 then
+			CarESP.t = tick()
+			CarESP.list = {}
+			local w = Workspace:FindFirstChild("world")
+			local vf = w and w:FindFirstChild("Vehicles")
+			if vf then
+				for _, m in ipairs(vf:GetChildren()) do
+					if m:IsA("Model") then table.insert(CarESP.list, m) end
+				end
+			end
+		end
+		for _, m in ipairs(CarESP.list) do
+			if m.Parent then
+				local pos = m:GetPivot().Position
+				local dist = (pos - myHRP.Position).Magnitude
+				if dist <= State.ESPMaxDist then
+					local p = Camera:WorldToViewportPoint(pos)
+					if p.Z > 0 then
+						used = used + 1
+						local l = CarESP.labels[used]
+						if not l then
+							l = mk("TextLabel", {
+								BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11,
+								TextStrokeTransparency = 0.3, Size = UDim2.fromOffset(240, 30),
+								AnchorPoint = Vector2.new(0.5, 0.5), Visible = false,
+							}, ESPGui)
+							CarESP.labels[used] = l
+						end
+						local owner = m.Name:gsub("_Carro$", ""):gsub("_Fixo$", "")
+						local model = m:GetAttribute("Modelo") or m:GetAttribute("Model") or m:GetAttribute("CarName") or m:GetAttribute("Name")
+						l.TextColor3 = State.ESPRainbow and Color3.fromHSV((tick() * 0.4) % 1, 1, 1) or Color3.fromRGB(255, 200, 40)
+						l.Text = (model and (tostring(model) .. " | ") or "") .. owner .. "\n" .. math.floor(dist) .. " studs"
+						l.Position = UDim2.fromOffset(p.X, p.Y)
+						l.Visible = true
+					end
+				end
+			end
+		end
+	end
+	for i = used + 1, #CarESP.labels do CarESP.labels[i].Visible = false end
+end
 pcall(function() RunService:UnbindFromRenderStep("ZacKESP") end)
 RunService:BindToRenderStep("ZacKESP", Enum.RenderPriority.Last.Value, function()
 	Camera = Workspace.CurrentCamera
@@ -900,6 +993,7 @@ RunService:BindToRenderStep("ZacKESP", Enum.RenderPriority.Last.Value, function(
 	for _, e in ipairs(list) do
 		pcall(updateESP, e.plr)
 	end
+	updateCars()
 end)
 local TabPlayer = Window:CreateTab("PLAYER", 4483362458)
 TabPlayer:CreateSection("Fly")
@@ -945,6 +1039,53 @@ local function flyButton(text, yScale, setter)
 end
 local FlyUpBtn = flyButton("UP", 0.55, function(v) FlyUpHeld = v end)
 local FlyDownBtn = flyButton("DOWN", 0.68, function(v) FlyDownHeld = v end)
+local FlyJoy = {Use = true, Vec = Vector2.zero}
+TabPlayer:CreateToggle({
+	Name = "Fly: joystick próprio (não use o joystick do Roblox)",
+	CurrentValue = true,
+	Flag = "FlyJoy",
+	Callback = function(v) FlyJoy.Use = v end
+})
+local JoyBase = mk("Frame", {
+	Size = UDim2.fromOffset(130, 130), AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.04, 0, 0.4, 0), BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+	BackgroundTransparency = 0.5, Active = true, Visible = false,
+}, ToolGui)
+mk("UICorner", {CornerRadius = UDim.new(1, 0)}, JoyBase)
+mk("UIStroke", {Color = Color3.fromRGB(255, 60, 60), Thickness = 2}, JoyBase)
+local JoyKnob = mk("Frame", {
+	Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(255, 60, 60),
+	BackgroundTransparency = 0.15,
+}, JoyBase)
+mk("UICorner", {CornerRadius = UDim.new(1, 0)}, JoyKnob)
+local JoyInput
+local function joyUpdate(pos)
+	local c = JoyBase.AbsolutePosition + JoyBase.AbsoluteSize / 2
+	local d = Vector2.new(pos.X, pos.Y) - c
+	local r = JoyBase.AbsoluteSize.X / 2
+	if d.Magnitude > r then d = d.Unit * r end
+	JoyKnob.Position = UDim2.new(0.5, d.X, 0.5, d.Y)
+	FlyJoy.Vec = Vector2.new(d.X / r, -d.Y / r)
+end
+JoyBase.InputBegan:Connect(function(i)
+	if JoyInput == nil and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1) then
+		JoyInput = i
+		joyUpdate(i.Position)
+	end
+end)
+UIS.InputChanged:Connect(function(i)
+	if JoyInput and (i == JoyInput or (JoyInput.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement)) then
+		joyUpdate(i.Position)
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if JoyInput and i == JoyInput then
+		JoyInput = nil
+		FlyJoy.Vec = Vector2.zero
+		JoyKnob.Position = UDim2.fromScale(0.5, 0.5)
+	end
+end)
 TabPlayer:CreateSection("Velocidade (física, suave)")
 TabPlayer:CreateToggle({
 	Name = "Speed (CFrame)",
@@ -965,7 +1106,6 @@ local function jumpY()
 	return State.JumpVel * (1 + (math.random() - 0.5) * 0.1)
 end
 local lastJump = 0
-local SpeedRamp = 0
 TabPlayer:CreateSection("Pulo / Colisão")
 TabPlayer:CreateToggle({
 	Name = "Pulo Infinito",
@@ -1170,30 +1310,29 @@ end)
 RunService.Heartbeat:Connect(function(dt)
 	FlyUpBtn.Visible = State.Fly or State.CarFly == true
 	FlyDownBtn.Visible = State.Fly or State.CarFly == true
+	JoyBase.Visible = State.Fly and FlyJoy.Use
 	local hrp = getHRP()
 	local hum = getHum()
 	if not hrp then return end
 	if State.Fly then
-		local dir = hum and hum.MoveDirection or Vector3.zero
+		local dir
+		if FlyJoy.Use then
+			local cf = Camera.CFrame
+			dir = cf.LookVector * FlyJoy.Vec.Y + cf.RightVector * FlyJoy.Vec.X
+		else
+			dir = hum and hum.MoveDirection or Vector3.zero
+		end
 		if FlyUpHeld then dir = dir + Vector3.yAxis end
 		if FlyDownHeld then dir = dir - Vector3.yAxis end
 		hrp.AssemblyLinearVelocity = Vector3.zero
-		if dir.Magnitude > 0 then
-			hrp.CFrame = hrp.CFrame + dir.Unit * State.FlySpeed * dt
+		if dir.Magnitude > 0.05 then
+			hrp.CFrame = hrp.CFrame + dir.Unit * State.FlySpeed * math.min(dir.Magnitude, 1) * dt
 		end
-	elseif State.Speed and hum and hum.MoveDirection.Magnitude > 0
-		and hum.FloorMaterial ~= Enum.Material.Air then
-		-- Velocidade física (sem micro-teleporte): sobe devagar, oscila um pouco,
-		-- só no chão e respeita paredes.
-		SpeedRamp = math.min(SpeedRamp + dt * 2.5, 1)
-		local noise = 1 + math.noise(tick() * 1.7, 0, 0) * 0.12
-		local goal = hum.MoveDirection * (hum.WalkSpeed + State.SpeedValue * SpeedRamp * noise)
+	elseif State.Speed and hum and hum.MoveDirection.Magnitude > 0 then
+		-- Velocidade física direta (sem rampa, sem pausa), no chão e no ar.
+		local goal = hum.MoveDirection * (hum.WalkSpeed + State.SpeedValue)
 		local v = hrp.AssemblyLinearVelocity
-		local cur = Vector3.new(v.X, 0, v.Z)
-		local nv = cur:Lerp(goal, math.clamp(dt * 10, 0, 1))
-		hrp.AssemblyLinearVelocity = Vector3.new(nv.X, v.Y, nv.Z)
-	else
-		SpeedRamp = 0
+		hrp.AssemblyLinearVelocity = Vector3.new(goal.X, v.Y, goal.Z)
 	end
 end)
 local TabPlayers = Window:CreateTab("PLAYERS", 4483362458)
@@ -1380,7 +1519,7 @@ local TabBypass = Window:CreateTab("BYPASS", 4483362458)
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local Bp = {Instant = false, Range = false, RangeVal = 30, NoLOS = false}
 local BpOrig = setmetatable({}, {__mode = "k"})
-Bp.Words = {"coletar", "hackear", "abrir cofre", "plantar", "vasculhar"}
+Bp.Words = {"coletar", "hackear", "abrir cofre", "plantar", "vasculhar", "colher", "quebrar"}
 local function holdMatch(p)
 	if #Bp.Words == 0 then return true end
 	local text = ((p.ActionText or "") .. " " .. (p.ObjectText or "")):lower()
@@ -1467,7 +1606,7 @@ TabBypass:CreateToggle({
 })
 TabBypass:CreateInput({
 	Name = "Palavras do prompt p/ segurar auto (separe por vírgula)",
-	CurrentValue = "coletar, hackear, abrir cofre, plantar, vasculhar",
+	CurrentValue = "coletar, hackear, abrir cofre, plantar, vasculhar, colher, quebrar",
 	PlaceholderText = "coletar, hackear",
 	RemoveTextAfterFocusLost = false,
 	Flag = "BpHoldWords",
