@@ -2585,10 +2585,10 @@ do
 	end
 	local W = {
 		Pref = Vector3.new(1737.7, 532.89, -9201.68),
-		Emp = Vector3.new(1805.45, 533.55, -9184.05),
-		Loc = Vector3.new(1639.2, 533.1, -9698.83),
-		Tar = Vector3.new(1643.2, 532.97, -9718.38),
-		Col = Vector3.new(1647.47, 532.87, -9716.6),
+		Emp = Vector3.new(1805.5, 533.55, -9184.14),
+		Loc = Vector3.new(1707.5, 488.87, -9692.5),
+		Tar = Vector3.new(1706.26, 488.87, -9692.84),
+		Col = Vector3.new(1708.22, 488.87, -9691.45),
 	}
 	local function leaveCar()
 		local h = getHum()
@@ -2647,7 +2647,7 @@ do
 		end
 		local ent
 		local t0 = tick()
-		while Af.On and tick() - t0 < 8 do
+		while Af.On and tick() - t0 < 15 do
 			ent = listPrompts(d:FindFirstChild("Entrega"), "entregar", destHint())
 			if #ent > 0 then break end
 			task.wait(0.4)
