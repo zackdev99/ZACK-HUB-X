@@ -2338,11 +2338,11 @@ do
 		if not seat then note("Entre no veículo: o deslocamento só roda dentro dele.") return false end
 		local root = seat.AssemblyRootPart or seat
 		local cruise = math.max(root.Position.Y, pos.Y) + Af.Alt
-		local stage, t0, still, last = 1, tick(), 0, root.Position
+		local stage, t0, still, last = 1, tick(), 0, seat.Position
 		while Af.On and tick() - t0 < 240 do
 			task.wait()
 			if not root.Parent then return false end
-			local cur = root.Position
+			local cur = seat.Position
 			local flat = Vector3.new(pos.X - cur.X, 0, pos.Z - cur.Z)
 			if stage == 1 and cur.Y >= cruise - 3 then stage = 2 end
 			if stage == 2 and flat.Magnitude <= 4 then stage = 3 end
@@ -2352,14 +2352,14 @@ do
 				local sp = math.min(Af.Speed, math.max(flat.Magnitude * 2, 12))
 				root.AssemblyLinearVelocity = flat.Unit * sp + Vector3.new(0, (cruise - cur.Y) * 2, 0)
 			else
-				local dy = cur.Y - (pos.Y + 1.5)
-				if dy < 1 then
+				local dy = cur.Y - (pos.Y + 0.5)
+				if dy < 1 and flat.Magnitude < 3 then
 					root.AssemblyLinearVelocity = Vector3.zero
 					return true
 				end
-				local hv = flat * 2
-				if hv.Magnitude > 12 then hv = hv.Unit * 12 end
-				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(dy * 0.6, 4, 35), 0)
+				local hv = flat * 3
+				if hv.Magnitude > 20 then hv = hv.Unit * 20 end
+				root.AssemblyLinearVelocity = hv + Vector3.new(0, -math.clamp(math.max(dy, 0) * 0.6, 0, 35), 0)
 				if (cur - last).Magnitude < 0.03 then still = still + 1 else still = 0 end
 				if still > 60 then
 					root.AssemblyLinearVelocity = Vector3.zero
