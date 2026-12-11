@@ -1383,9 +1383,8 @@ TabPlayer:CreateSlider({
 	Callback = function(v) State.SpeedValue = v end
 })
 local function jumpY()
-	return State.JumpVel * (1 + (math.random() - 0.5) * 0.1)
+	return State.JumpVel
 end
-local lastJump = 0
 TabPlayer:CreateSection("Pulo / Colisão")
 TabPlayer:CreateToggle({
 	Name = "Pulo Infinito",
@@ -1402,29 +1401,11 @@ TabPlayer:CreateSlider({
 	Flag = "JumpVel",
 	Callback = function(v) State.JumpVel = v end
 })
-local NcGroup = "ZK_NC"
-do
-	local PS = game:GetService("PhysicsService")
-	local okReg = pcall(function() PS:RegisterCollisionGroup(NcGroup) end)
-	local okSet = pcall(function() PS:CollisionGroupSetCollidable(NcGroup, "Default", false) end)
-	if not (okReg and okSet) then NcGroup = "Default" end
-end
 TabPlayer:CreateToggle({
 	Name = "Noclip",
 	CurrentValue = false,
 	Flag = "Noclip",
-	Callback = function(v)
-		State.Noclip = v
-		if not v and getChar() then
-			for _, p in ipairs(getChar():GetDescendants()) do
-				if p:IsA("BasePart") then
-					if NcGroup == "Default" then
-						if p.Name == "Head" or p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" then p.CanCollide = true end
-					elseif p.CollisionGroup == NcGroup then p.CollisionGroup = "Default" end
-				end
-			end
-		end
-	end
+	Callback = function(v) State.Noclip = v end
 })
 TabPlayer:CreateSection("Mais funções")
 local Ext = {
@@ -1564,26 +1545,10 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 UIS.JumpRequest:Connect(function()
 	if State.InfJump and not State.Fly then
-		local hum = getHum()
-		if hum and hum.FloorMaterial == Enum.Material.Air then
-			if tick() - lastJump < 0.4 + math.random() * 0.25 then return end
-			lastJump = tick()
-		end
 		local hrp = getHRP()
 		if hrp then
 			local v = hrp.AssemblyLinearVelocity
 			hrp.AssemblyLinearVelocity = Vector3.new(v.X, jumpY(), v.Z)
-		end
-	end
-end)
-RunService.Stepped:Connect(function()
-	local c = getChar()
-	if State.Noclip and c then
-		for _, part in ipairs(c:GetDescendants()) do
-			if part:IsA("BasePart") then
-				if NcGroup == "Default" then part.CanCollide = false
-				elseif part.CollisionGroup ~= NcGroup then part.CollisionGroup = NcGroup end
-			end
 		end
 	end
 end)
@@ -1607,6 +1572,14 @@ RunService.Heartbeat:Connect(function(dt)
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		if dir.Magnitude > 0.05 then
 			hrp.CFrame = hrp.CFrame + dir.Unit * State.FlySpeed * math.min(dir.Magnitude, 1) * dt
+		end
+	elseif State.Noclip then
+		-- Noclip sem mexer em colisão: move por CFrame (igual ao Fly), zera o empurrão horizontal.
+		local v = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+		if hum and hum.MoveDirection.Magnitude > 0 then
+			local spd = hum.WalkSpeed + (State.Speed and State.SpeedValue or 0)
+			hrp.CFrame = hrp.CFrame + hum.MoveDirection * spd * dt
 		end
 	elseif State.Speed and hum and hum.MoveDirection.Magnitude > 0 then
 		-- Velocidade física direta (sem rampa, sem pausa), no chão e no ar.
