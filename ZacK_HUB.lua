@@ -974,20 +974,6 @@ local function updateESP(plr)
 		d.Tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
 	end
 end
-local CarKeys = {"modelo", "model", "carname", "car", "carro", "veiculo", "vehiclename", "displayname", "nome", "name"}
-local function carName(m, owner)
-	for _, k in ipairs(CarKeys) do
-		for n, v in pairs(m:GetAttributes()) do
-			if n:lower() == k and type(v) == "string" and v ~= "" then return v end
-		end
-	end
-	for _, k in ipairs(CarKeys) do
-		for _, c in ipairs(m:GetChildren()) do
-			if c:IsA("StringValue") and c.Name:lower() == k and c.Value ~= "" then return c.Value end
-		end
-	end
-	return owner
-end
 local CarESP = {labels = {}, list = {}, t = 0}
 local function updateCars()
 	local used = 0
@@ -1023,7 +1009,7 @@ local function updateCars()
 						end
 						local owner = m.Name:gsub("_Carro$", ""):gsub("_Fixo$", "")
 						l.TextColor3 = State.ESPRainbow and Color3.fromHSV((tick() * 0.4) % 1, 1, 1) or Color3.fromRGB(255, 200, 40)
-						l.Text = carName(m, owner) .. "\n" .. math.floor(dist) .. " studs"
+						l.Text = owner .. "\n" .. math.floor(dist) .. " studs"
 						l.Position = UDim2.fromOffset(p.X, p.Y)
 						l.Visible = true
 					end
