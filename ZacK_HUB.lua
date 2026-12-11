@@ -932,6 +932,10 @@ end
 Players.PlayerRemoving:Connect(removeESP)
 local function updateESP(plr)
 	local data = ESPData[plr]
+	if data and data.gui.Box.Parent == nil then
+		removeESP(plr)
+		data = nil
+	end
 	if not data then
 		if not State.ESP then return end
 		data = {gui = createGuiESP()}
@@ -939,11 +943,16 @@ local function updateESP(plr)
 	end
 	local d = data.gui
 	local char = plr.Character
+	if not char then
+		local wc = Workspace:FindFirstChild(plr.Name)
+		if wc and wc:IsA("Model") then char = wc end
+	end
 	local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
-		or char:FindFirstChild("Torso") or char:FindFirstChild("Head"))
+		or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+		or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart", true))
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local myHRP = getHRP()
-	local valid = State.ESP and hrp and myHRP and (not hum or hum.Health > 0)
+	local valid = State.ESP and hrp and myHRP
 	if valid and State.ESPTeam and plr.Team ~= nil and plr.Team == LocalPlayer.Team then
 		valid = false
 	end
@@ -980,7 +989,10 @@ local function updateESP(plr)
 	end
 	if not valid then hideGui(d) return end
 	local okb, bcf, bsize = pcall(char.GetBoundingBox, char)
-	if not okb then hideGui(d) return end
+	if not okb or not bcf or not bsize then
+		bcf = CFrame.new(hrp.Position)
+		bsize = Vector3.new(4, 5.5, 2)
+	end
 	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
 	local anyVisible = false
 	for ix = -1, 1, 2 do
@@ -1026,6 +1038,7 @@ local function updateESP(plr)
 		local tool = char:FindFirstChildOfClass("Tool")
 		if tool then table.insert(parts, "[" .. tool.Name .. "]") end
 	end
+	if hum and hum.Health <= 0 then table.insert(parts, "morto") end
 	if State.ESPDist then table.insert(parts, math.floor(dist) .. " studs") end
 	if State.ESPHealth and hum then table.insert(parts, math.floor(hum.Health) .. " HP") end
 	d.Info.Visible = #parts > 0
@@ -1105,6 +1118,7 @@ local function updateCars()
 	end
 	for i = used + 1, #CarESP.labels do CarESP.labels[i].Visible = false end
 end
+local ESPErrN = 0
 pcall(function() RunService:UnbindFromRenderStep("ZacKESP") end)
 RunService:BindToRenderStep("ZacKESP", Enum.RenderPriority.Last.Value, function()
 	Camera = Workspace.CurrentCamera
@@ -1121,10 +1135,144 @@ RunService:BindToRenderStep("ZacKESP", Enum.RenderPriority.Last.Value, function(
 	end
 	table.sort(list, function(a, b) return a.d < b.d end)
 	for _, e in ipairs(list) do
-		pcall(updateESP, e.plr)
+		local okE, errE = pcall(updateESP, e.plr)
+		if not okE then
+			ESPErrN = ESPErrN + 1
+			if ESPErrN <= 3 then warn("[ZacK ESP] " .. tostring(errE)) end
+			removeESP(e.plr)
+		end
 	end
 	updateCars()
 end)
+local TabServer = Window:CreateTab("SERVER", 4483362458)
+do
+	local SV = {Alert = false, Dist = 450, Roles = {bope = true, pm = true, prf = true}, Seen = {}, T = {}, Tick = 0}
+	local roleList = {"BOPE", "PM", "PRF", "PF", "PC", "Bombeiro", "Samu", "Conselho", "Civil"}
+	local nameRoles = {bope = true, pm = true, prf = true}
+	TabServer:CreateSection("Jogadores por cargo")
+	local labels, lastText = {}, {}
+	for _, r in ipairs(roleList) do
+		labels[r:lower()] = TabServer:CreateLabel("[" .. r .. "] 0 pessoas")
+	end
+	local otherLabel = TabServer:CreateLabel("[Outros] 0 pessoas")
+	local function refresh()
+		local counts, names, other = {}, {}, 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			local k = p.Team and p.Team.Name:lower()
+			if k and labels[k] then
+				counts[k] = (counts[k] or 0) + 1
+				names[k] = names[k] or {}
+				table.insert(names[k], p.DisplayName)
+			else
+				other = other + 1
+			end
+		end
+		for _, r in ipairs(roleList) do
+			local k = r:lower()
+			local n = counts[k] or 0
+			local t = "[" .. r .. "] " .. n .. (n == 1 and " pessoa" or " pessoas")
+			if nameRoles[k] and n > 0 then
+				local shown = {}
+				for i = 1, math.min(#names[k], 6) do shown[i] = names[k][i] end
+				t = t .. ": " .. table.concat(shown, ", ") .. (#names[k] > 6 and (" +" .. (#names[k] - 6)) or "")
+			end
+			if lastText[k] ~= t then
+				lastText[k] = t
+				labels[k]:Set(t)
+			end
+		end
+		local ot = "[Outros] " .. other .. (other == 1 and " pessoa" or " pessoas")
+		if lastText.other ~= ot then
+			lastText.other = ot
+			otherLabel:Set(ot)
+		end
+	end
+	TabServer:CreateSection("Alerta de policiais")
+	TabServer:CreateToggle({
+		Name = "Alertar BOPE / PM / PRF por perto",
+		CurrentValue = false,
+		Flag = "SVAlert",
+		Callback = function(v)
+			SV.Alert = v
+			SV.Seen = {}
+		end
+	})
+	TabServer:CreateSlider({
+		Name = "Distância do alerta",
+		Range = {100, 1000},
+		Increment = 10,
+		Suffix = " studs",
+		CurrentValue = 450,
+		Flag = "SVDist",
+		Callback = function(v) SV.Dist = v end
+	})
+	TabServer:CreateDropdown({
+		Name = "Cargos do alerta",
+		Options = {"BOPE", "PM", "PRF"},
+		CurrentOption = {"BOPE", "PM", "PRF"},
+		MultipleOptions = true,
+		Flag = "SVRoles",
+		Callback = function(opts)
+			SV.Roles = {}
+			if type(opts) == "table" then
+				for _, n in ipairs(opts) do SV.Roles[tostring(n):lower()] = true end
+			elseif type(opts) == "string" then
+				SV.Roles[opts:lower()] = true
+			end
+			SV.Seen = {}
+		end
+	})
+	Players.PlayerRemoving:Connect(function(p)
+		SV.Seen[p] = nil
+		SV.T[p] = nil
+	end)
+	local acc = 0
+	local svConn
+	svConn = RunService.Heartbeat:Connect(function(dt)
+		if ESPGui.Parent == nil then svConn:Disconnect() return end
+		acc = acc + dt
+		if acc < 0.5 then return end
+		acc = 0
+		SV.Tick = SV.Tick + 1
+		if SV.Tick >= 4 then
+			SV.Tick = 0
+			refresh()
+		end
+		if not SV.Alert then return end
+		local my = getHRP()
+		if not my then return end
+		local lines = {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LocalPlayer then
+				local k = p.Team and p.Team.Name:lower()
+				local c = p.Character
+				local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+				local h = c and c:FindFirstChildOfClass("Humanoid")
+				if k and SV.Roles[k] and r and (not h or h.Health > 0) then
+					local d = (r.Position - my.Position).Magnitude
+					if d <= SV.Dist then
+						if not SV.Seen[p] and tick() - (SV.T[p] or 0) > 15 then
+							SV.Seen[p] = true
+							SV.T[p] = tick()
+							table.insert(lines, "[" .. p.Team.Name .. "] " .. p.DisplayName .. " - " .. math.floor(d) .. " studs")
+						end
+					elseif d > SV.Dist + 40 then
+						SV.Seen[p] = nil
+					end
+				else
+					SV.Seen[p] = nil
+				end
+			end
+		end
+		if #lines > 0 then
+			local out = {}
+			for i = 1, math.min(#lines, 4) do out[i] = lines[i] end
+			if #lines > 4 then table.insert(out, "+" .. (#lines - 4) .. " outros") end
+			Rayfield:Notify({Title = "ALERTA: policial perto", Content = table.concat(out, "\n"), Duration = 5})
+		end
+	end)
+	refresh()
+end
 local TabPlayer = Window:CreateTab("PLAYER", 4483362458)
 TabPlayer:CreateSection("Fly")
 TabPlayer:CreateToggle({
