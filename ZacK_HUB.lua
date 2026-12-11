@@ -65,6 +65,7 @@ if G2 then
 else
 	Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 end
+local ZK_ok, ZK_err = xpcall(function()
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -435,34 +436,6 @@ TabAim:CreateButton({
 	Callback = function()
 		State.AimIgnore = {}
 		AimIgnoreDD:Set({})
-	end
-})
-TabESP:CreateButton({
-	Name = "Copiar dados do carro mais perto (p/ achar o nome)",
-	Callback = function()
-		local myHRP = getHRP()
-		local w = Workspace:FindFirstChild("world")
-		local vf = w and w:FindFirstChild("Vehicles")
-		if not (myHRP and vf) then return end
-		local best, bd
-		for _, m in ipairs(vf:GetChildren()) do
-			if m:IsA("Model") then
-				local d = (m:GetPivot().Position - myHRP.Position).Magnitude
-				if not bd or d < bd then best, bd = m, d end
-			end
-		end
-		if not best then return end
-		local out = {"Carro: " .. best:GetFullName()}
-		for n, v in pairs(best:GetAttributes()) do table.insert(out, "ATTR " .. n .. " = " .. tostring(v)) end
-		for _, c in ipairs(best:GetDescendants()) do
-			local line = c.ClassName .. " " .. c.Name
-			if c:IsA("ValueBase") then line = line .. " = " .. tostring(c.Value) end
-			if c:IsA("TextLabel") or c:IsA("TextButton") then line = line .. " = " .. c.Text end
-			table.insert(out, line)
-			if #out > 150 then break end
-		end
-		if setclipboard then setclipboard(table.concat(out, "\n")) end
-		Rayfield:Notify({Title = "ZacK HUB", Content = "Dados do carro copiados (" .. #out .. " linhas). Cole aqui no chat.", Duration = 5})
 	end
 })
 local FriendCache = {}
@@ -2518,3 +2491,9 @@ Rayfield:Notify({
 	Content = "Carregado. Tudo desativado.",
 	Duration = 4
 })
+end, function(e) return debug.traceback(tostring(e), 2) end)
+if not ZK_ok then
+	warn("[ZacK HUB] ERRO: " .. tostring(ZK_err))
+	if setclipboard then setclipboard(tostring(ZK_err)) end
+	Rayfield:Notify({Title = "ZacK HUB: erro ao carregar", Content = tostring(ZK_err):sub(1, 220) .. " (erro copiado, cole no chat)", Duration = 20})
+end
