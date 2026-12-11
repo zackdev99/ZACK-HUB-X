@@ -279,6 +279,137 @@ TabMain:CreateButton({
 		Rayfield:Destroy()
 	end
 })
+local HUD = {
+	Lock = false, Rainbow = false, Preview = false, Size = 64, Moved = false,
+	Color = Color3.fromRGB(255, 60, 60), Pos = {}, List = {}, Defs = {}, File = "ZacK_HUD.json",
+}
+local canFile = writefile ~= nil and readfile ~= nil and isfile ~= nil
+if canFile and isfile(HUD.File) then
+	local ok, d = pcall(function() return HttpService:JSONDecode(readfile(HUD.File)) end)
+	if ok and type(d) == "table" then
+		HUD.Pos = type(d.pos) == "table" and d.pos or {}
+		HUD.Lock = d.lock == true
+		HUD.Rainbow = d.rainbow == true
+		HUD.Size = tonumber(d.size) or 64
+		if type(d.color) == "table" then HUD.Color = Color3.fromRGB(d.color[1] or 255, d.color[2] or 60, d.color[3] or 60) end
+	end
+end
+local function hudSave()
+	if not canFile then return end
+	local c = HUD.Color
+	writefile(HUD.File, HttpService:JSONEncode({
+		pos = HUD.Pos, lock = HUD.Lock, rainbow = HUD.Rainbow, size = HUD.Size,
+		color = {math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)},
+	}))
+end
+local function hudStyle(b)
+	b.Size = UDim2.fromOffset(HUD.Size, HUD.Size)
+	b.BackgroundColor3 = Color3.new(0, 0, 0)
+	b.BackgroundTransparency = 0
+	b.Font = Enum.Font.GothamBlack
+	b.TextSize = math.floor(HUD.Size * 0.27)
+	local c = b:FindFirstChildOfClass("UICorner")
+	if c then c.CornerRadius = UDim.new(0.22, 0) end
+	local st = b:FindFirstChildOfClass("UIStroke")
+	if st then st.Thickness = 3 st.Color = HUD.Color end
+end
+local function hudAttach(b, key, dx, dy)
+	HUD.Defs[key] = UDim2.new(dx, 0, dy, 0)
+	local sp = HUD.Pos[key]
+	b.Position = sp and UDim2.new(sp[1], sp[2], sp[3], sp[4]) or HUD.Defs[key]
+	hudStyle(b)
+	table.insert(HUD.List, {btn = b, key = key})
+	local dragging, startIn, startPos = false, nil, nil
+	b.InputBegan:Connect(function(i)
+		if i.UserInputType ~= Enum.UserInputType.Touch and i.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+		HUD.Moved = false
+		if HUD.Lock then return end
+		dragging, startIn, startPos = true, i.Position, b.Position
+		i.Changed:Connect(function()
+			if i.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				if HUD.Moved then
+					local p = b.Position
+					HUD.Pos[key] = {p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset}
+					hudSave()
+				end
+			end
+		end)
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local d = i.Position - startIn
+			if d.Magnitude > 8 then HUD.Moved = true end
+			if HUD.Moved then
+				b.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end
+	end)
+end
+local function hudColorAll(col)
+	for _, e in ipairs(HUD.List) do
+		local st = e.btn:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = col end
+	end
+end
+RunService.Heartbeat:Connect(function()
+	if HUD.Rainbow then hudColorAll(Color3.fromHSV((tick() * 0.4) % 1, 1, 1)) end
+end)
+TabMain:CreateSection("HUD dos botões (UP / DOWN / AIM)")
+TabMain:CreateToggle({
+	Name = "Modo configurar (mostrar todos os botões)",
+	CurrentValue = false,
+	Flag = "HudPreview",
+	Callback = function(v) HUD.Preview = v end
+})
+TabMain:CreateToggle({
+	Name = "Fixar botões (travar posição)",
+	CurrentValue = HUD.Lock,
+	Flag = "HudLock",
+	Callback = function(v) HUD.Lock = v hudSave() end
+})
+TabMain:CreateColorPicker({
+	Name = "Cor da borda dos botões",
+	Color = HUD.Color,
+	Flag = "HudColor",
+	Callback = function(c)
+		HUD.Color = c
+		if not HUD.Rainbow then hudColorAll(c) end
+		hudSave()
+	end
+})
+TabMain:CreateToggle({
+	Name = "Borda Rainbow",
+	CurrentValue = HUD.Rainbow,
+	Flag = "HudRainbow",
+	Callback = function(v)
+		HUD.Rainbow = v
+		if not v then hudColorAll(HUD.Color) end
+		hudSave()
+	end
+})
+TabMain:CreateSlider({
+	Name = "Tamanho dos botões",
+	Range = {44, 110},
+	Increment = 2,
+	Suffix = " px",
+	CurrentValue = HUD.Size,
+	Flag = "HudSize",
+	Callback = function(v)
+		HUD.Size = v
+		for _, e in ipairs(HUD.List) do hudStyle(e.btn) end
+		if HUD.Rainbow == false then hudColorAll(HUD.Color) end
+		hudSave()
+	end
+})
+TabMain:CreateButton({
+	Name = "Resetar posições dos botões",
+	Callback = function()
+		HUD.Pos = {}
+		for _, e in ipairs(HUD.List) do e.btn.Position = HUD.Defs[e.key] end
+		hudSave()
+	end
+})
 TabMain:CreateSection("Créditos")
 TabMain:CreateLabel("Feito por Isack Gabriel e Claude")
 local WaterPart = Instance.new("Part")
@@ -523,27 +654,9 @@ local AimBtn = mk("TextButton", {
 }, ToolGui)
 mk("UICorner", {CornerRadius = UDim.new(1, 0)}, AimBtn)
 mk("UIStroke", {Color = Color3.fromRGB(255, 60, 60), Thickness = 2}, AimBtn)
-local dragging, moved, dragStart, startPos = false, false, nil, nil
-AimBtn.InputBegan:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging, moved = true, false
-		dragStart, startPos = i.Position, AimBtn.Position
-		i.Changed:Connect(function()
-			if i.UserInputState == Enum.UserInputState.End then dragging = false end
-		end)
-	end
-end)
-UIS.InputChanged:Connect(function(i)
-	if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
-		local d = i.Position - dragStart
-		if d.Magnitude > 8 then moved = true end
-		if moved then
-			AimBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end
-	end
-end)
+hudAttach(AimBtn, "aim", 0.8, 0.45)
 AimBtn.Activated:Connect(function()
-	if moved then return end
+	if HUD.Moved then return end
 	AimHeld = not AimHeld
 	AimBtn.Text = AimHeld and "AIM\nON" or "AIM\nOFF"
 	AimBtn.TextColor3 = AimHeld and Color3.fromRGB(80, 255, 120) or Color3.new(1, 1, 1)
@@ -592,7 +705,7 @@ RunService:BindToRenderStep("ZacKAimbot", Enum.RenderPriority.Camera.Value + 1, 
 	Camera = Workspace.CurrentCamera
 	FOVFrame.Visible = State.Aimbot and State.ShowFOV
 	FOVFrame.Size = UDim2.fromOffset(State.AimFOV * 2, State.AimFOV * 2)
-	AimBtn.Visible = State.Aimbot and State.AimTrigger == "Botão na tela"
+	AimBtn.Visible = HUD.Preview or (State.Aimbot and State.AimTrigger == "Botão na tela")
 	if not State.Aimbot then return end
 	local active = (State.AimTrigger == "Sempre ativo") or AimHeld
 	if not active then return end
@@ -1056,6 +1169,8 @@ local function flyButton(text, yScale, setter)
 end
 local FlyUpBtn = flyButton("UP", 0.55, function(v) FlyUpHeld = v end)
 local FlyDownBtn = flyButton("DOWN", 0.68, function(v) FlyDownHeld = v end)
+hudAttach(FlyUpBtn, "up", 0.9, 0.55)
+hudAttach(FlyDownBtn, "down", 0.9, 0.68)
 local FlyJoy = {Use = true, Vec = Vector2.zero}
 TabPlayer:CreateToggle({
 	Name = "Fly: joystick próprio (não use o joystick do Roblox)",
@@ -1325,8 +1440,8 @@ RunService.Stepped:Connect(function()
 	end
 end)
 RunService.Heartbeat:Connect(function(dt)
-	FlyUpBtn.Visible = State.Fly or State.CarFly == true
-	FlyDownBtn.Visible = State.Fly or State.CarFly == true
+	FlyUpBtn.Visible = HUD.Preview or State.Fly or State.CarFly == true
+	FlyDownBtn.Visible = HUD.Preview or State.Fly or State.CarFly == true
 	JoyBase.Visible = State.Fly and FlyJoy.Use
 	local hrp = getHRP()
 	local hum = getHum()
