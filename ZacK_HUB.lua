@@ -26,6 +26,11 @@ if G2 then
 				local h = mkEl("Text", t, function() return gt:CreateText({text = t}) end)
 				return {Set = function(_, s) h:Set(tostring(s)) end}
 			end
+			function T:CreateStat(c)
+				return mkEl("Stat", c.Name, function()
+					return gt:CreateStat({name = c.Name, value = c.Value, changeMode = "absolute"})
+				end)
+			end
 			function T:CreateButton(c) return mkEl("Button", c.Name, function() return gt:CreateButton({name = c.Name, callback = c.Callback}) end) end
 			function T:CreateToggle(c)
 				return mkEl("Toggle", c.Name, function() return gt:CreateToggle({name = c.Name, value = c.CurrentValue, forgetState = true, callback = c.Callback}) end)
@@ -62,6 +67,7 @@ if G2 then
 		gw:Notify({title = c.Title, content = c.Content, duration = c.Duration})
 	end
 	function Rayfield:Destroy() gw:Unload() end
+	function Rayfield:ChangeTheme(n) gw:ChangeTheme(n) end
 else
 	Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 end
@@ -408,6 +414,18 @@ TabMain:CreateButton({
 		HUD.Pos = {}
 		for _, e in ipairs(HUD.List) do e.btn.Position = HUD.Defs[e.key] end
 		hudSave()
+	end
+})
+TabMain:CreateSection("Tema da janela")
+TabMain:CreateDropdown({
+	Name = "Tema (muda na hora)",
+	Options = {"default", "cobalt", "ember", "amethyst", "frost", "rose"},
+	CurrentOption = {"default"},
+	MultipleOptions = false,
+	Flag = "ZKTheme",
+	Callback = function(opt)
+		local n = type(opt) == "table" and opt[1] or opt
+		if USE_GEN2 and G2 and n then Rayfield:ChangeTheme(n) end
 	end
 })
 TabMain:CreateSection("Créditos")
@@ -1272,6 +1290,132 @@ do
 		end
 	end)
 	refresh()
+end
+local TabStats = Window:CreateTab("STATS", 4483362458)
+do
+	local St = {Kills = 0, Npc = 0, Deaths = 0, Streak = 0, Best = 0, Last = "-", Notify = false, TotK = 0, TotD = 0, Done = setmetatable({}, {__mode = "k"})}
+	local FILE = "ZacK_stats.json"
+	local canFile = writefile ~= nil and readfile ~= nil and isfile ~= nil
+	if canFile and isfile(FILE) then
+		local okR, data = pcall(function() return HttpService:JSONDecode(readfile(FILE)) end)
+		if okR and type(data) == "table" then
+			St.TotK = tonumber(data.k) or 0
+			St.TotD = tonumber(data.d) or 0
+		end
+	end
+	local function save()
+		if canFile then writefile(FILE, HttpService:JSONEncode({k = St.TotK, d = St.TotD})) end
+	end
+	TabStats:CreateSection("Sessão")
+	local function mkStat(name, init)
+		if USE_GEN2 and G2 then
+			local h = TabStats:CreateStat({Name = name, Value = init})
+			return {Set = function(_, v) h:Set(v) end}
+		end
+		local l = TabStats:CreateLabel(name .. ": " .. init)
+		return {Set = function(_, v) l:Set(name .. ": " .. v) end}
+	end
+	local sKills = mkStat("Kills (jogadores)", 0)
+	local sNpc = mkStat("Kills (NPC)", 0)
+	local sDeaths = mkStat("Mortes", 0)
+	local sStreak = mkStat("Sequência atual", 0)
+	local sBest = mkStat("Melhor sequência", 0)
+	local lKD = TabStats:CreateLabel("K/D: 0")
+	local lLast = TabStats:CreateLabel("Última vítima: -")
+	TabStats:CreateSection("Total salvo (todas as sessões)")
+	local sTotK = mkStat("Kills (total)", St.TotK)
+	local sTotD = mkStat("Mortes (total)", St.TotD)
+	local function render()
+		sKills:Set(St.Kills)
+		sNpc:Set(St.Npc)
+		sDeaths:Set(St.Deaths)
+		sStreak:Set(St.Streak)
+		sBest:Set(St.Best)
+		lKD:Set("K/D: " .. (St.Deaths > 0 and string.format("%.2f", St.Kills / St.Deaths) or tostring(St.Kills)))
+		lLast:Set("Última vítima: " .. St.Last)
+		sTotK:Set(St.TotK)
+		sTotD:Set(St.TotD)
+	end
+	TabStats:CreateSection("Opções")
+	TabStats:CreateToggle({
+		Name = "Avisar quando eu matar",
+		CurrentValue = false,
+		Flag = "StatsNotify",
+		Callback = function(v) St.Notify = v end
+	})
+	TabStats:CreateButton({
+		Name = "Zerar sessão",
+		Callback = function()
+			St.Kills, St.Npc, St.Deaths, St.Streak, St.Best, St.Last = 0, 0, 0, 0, 0, "-"
+			render()
+		end
+	})
+	TabStats:CreateButton({
+		Name = "Zerar total salvo",
+		Callback = function()
+			St.TotK, St.TotD = 0, 0
+			save()
+			render()
+		end
+	})
+	-- O jogo grava em Humanoid.Killer (StringValue) o nome de quem matou aquele personagem.
+	local function onKiller(hum, value)
+		if value == "" or St.Done[hum] then return end
+		St.Done[hum] = true
+		local model = hum.Parent
+		if model and model == LocalPlayer.Character then
+			St.Deaths = St.Deaths + 1
+			St.TotD = St.TotD + 1
+			St.Streak = 0
+			save()
+			render()
+			return
+		end
+		if value ~= LocalPlayer.Name then return end
+		local plr = model and Players:GetPlayerFromCharacter(model)
+		if plr then
+			St.Kills = St.Kills + 1
+			St.TotK = St.TotK + 1
+			St.Streak = St.Streak + 1
+			St.Best = math.max(St.Best, St.Streak)
+			St.Last = plr.DisplayName
+			save()
+			if St.Notify then
+				Rayfield:Notify({Title = "KILL", Content = plr.DisplayName .. " (sequência " .. St.Streak .. ")", Duration = 3})
+			end
+		else
+			St.Npc = St.Npc + 1
+			St.Last = model and model.Name or "NPC"
+		end
+		render()
+	end
+	local function hookHum(hum, initial)
+		local function bind(kv, init)
+			if not kv:IsA("StringValue") then return end
+			if init and kv.Value ~= "" then St.Done[hum] = true end
+			kv.Changed:Connect(function(v) onKiller(hum, v) end)
+			if not init then onKiller(hum, kv.Value) end
+		end
+		local kv = hum:FindFirstChild("Killer")
+		if kv then bind(kv, initial) end
+		hum.ChildAdded:Connect(function(c)
+			if c.Name == "Killer" then bind(c, false) end
+		end)
+	end
+	task.spawn(function()
+		local w = Workspace:WaitForChild("world", 30)
+		if not w then
+			warn("[ZacK STATS] workspace.world não encontrado")
+			return
+		end
+		for _, d in ipairs(w:GetDescendants()) do
+			if d:IsA("Humanoid") then hookHum(d, true) end
+		end
+		w.DescendantAdded:Connect(function(d)
+			if d:IsA("Humanoid") then hookHum(d, false) end
+		end)
+	end)
+	render()
 end
 local TabPlayer = Window:CreateTab("PLAYER", 4483362458)
 TabPlayer:CreateSection("Fly")
